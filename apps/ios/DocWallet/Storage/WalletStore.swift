@@ -1,0 +1,411 @@
+import DocWalletCore
+import Foundation
+import Observation
+import SwiftData
+
+enum StoreError: Error, Equatable {
+    case holderRequired
+    case forbiddenField
+    case notFound
+}
+
+/// All persistence and the only route to protected plaintext.
+///
+/// Decryption helpers are `private` to this file; every non-private API that releases a protected value,
+/// an attachment or a backup authenticates first, per action.
+@MainActor
+@Observable
+final class WalletStore {
+    let context: ModelContext
+    let privacy: PrivacySession
+    @ObservationIgnored private let vault: Vault
+    @ObservationIgnored private let attachmentStore: AttachmentStore
+    @ObservationIgnored private let authenticator: Authenticating
+    @ObservationIgnored private let reminders: ReminderScheduling?
+
+    init(
+        context: ModelContext, vault: Vault, attachmentsDirectory: URL, authenticator: Authenticating,
+        privacy: PrivacySession, reminders: ReminderScheduling?
+    ) {
+        self.context = context
+        self.vault = vault
+        self.attachmentStore = AttachmentStore(directory: attachmentsDirectory, vault: vault)
+        self.authenticator = authenticator
+        self.privacy = privacy
+        self.reminders = reminders
+    }
+
+    /// `nil` when the encryption key is available (created on first use).
+    func vaultProblem() -> VaultError? { vault.checkAvailability() }
+
+    // MARK: Holders
+
+    @discardableResult
+    func createHolder(name: String, notes: String = "") throws -> Holder {
+        let holder = Holder(name: name.trimmingCharacters(in: .whitespacesAndNewlines), notes: notes)
+        context.insert(holder)
+        try context.save()
+        return holder
+    }
+
+    func updateHolder(_ holder: Holder, name: String, notes: String) throws {
+        holder.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        holder.notes = notes
+        try context.save()
+    }
+
+    /// Deletes the holder and, after confirmation in the UI, all of their documents.
+    func deleteHolder(_ holder: Holder) throws {
+        let documents = holder.documents
+        let attachmentIDs = documents.flatMap { $0.attachments.map(\.id) }
+        let documentIDs = documents.map(\.id)
+        context.delete(holder)
+        try saveOrRollback()
+        removeFiles(attachmentIDs)
+        documentIDs.forEach { reminders?.cancel(documentID: $0) }
+    }
+
+    func holders() throws -> [Holder] {
+        try context.fetch(FetchDescriptor<Holder>(sortBy: [SortDescriptor(\.createdAt)]))
+    }
+
+    private func holder(id: UUID?) throws -> Holder? {
+        guard let id else { return nil }
+        return try context.fetch(FetchDescriptor<Holder>(predicate: #Predicate { $0.id == id })).first
+    }
+
+    // MARK: Documents
+
+    func document(id: UUID) throws -> WalletDocument? {
+        try context.fetch(FetchDescriptor<WalletDocument>(predicate: #Predicate { $0.id == id })).first
+    }
+
+    @discardableResult
+    func save(_ draft: DocumentDraft) throws -> WalletDocument {
+        guard let holder = try holder(id: draft.holderID) else { throw StoreError.holderRequired }
+        guard !draft.hasForbiddenField else { throw StoreError.forbiddenField }
+        // Any failure (sealing, file write, save) undoes every pending change and new file.
+        var written: [UUID] = []
+        do {
+            let (document, removed) = try apply(draft, holder: holder, written: &written)
+            try context.save()
+            removeFiles(removed)
+            reminders?.update(ReminderInfo(document))
+            return document
+        } catch {
+            context.rollback()
+            removeFiles(written)
+            throw error
+        }
+    }
+
+    /// Mutates the context to match the draft. Returns attachment ids whose files to delete after saving.
+    private func apply(
+        _ draft: DocumentDraft, holder: Holder, written: inout [UUID]
+    ) throws -> (WalletDocument, removedAttachments: [UUID]) {
+        let document: WalletDocument
+        if let id = draft.existingID {
+            guard let existing = try self.document(id: id) else { throw StoreError.notFound }
+            document = existing
+        } else {
+            document = WalletDocument(typeRaw: draft.type.rawValue, title: "", holder: holder)
+            context.insert(document)
+        }
+        document.title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        document.holder = holder
+        document.reminderDays = draft.reminderDays
+        document.updatedAt = .now
+
+        // Fields: update in place by id, insert new, delete removed.
+        let existingFields = Dictionary(uniqueKeysWithValues: document.fields.map { ($0.id, $0) })
+        var kept = Set<UUID>()
+        var index = 0
+        for f in draft.fields {
+            let value = f.normalized
+            let label = f.label.trimmingCharacters(in: .whitespaces)
+            if value.isEmpty { continue }
+            let isProtected = (f.isProtected || f.sensitivity.protectionRequired) && !draft.isDateIndexField(f)
+            let field =
+                existingFields[f.id]
+                ?? DocumentField(
+                    id: f.id, key: f.key, label: label, kindRaw: f.kind.rawValue,
+                    sensitivityRaw: f.sensitivity.rawValue, isProtected: isProtected, isCustom: f.isCustom,
+                    sortIndex: index)
+            if existingFields[f.id] == nil {
+                context.insert(field)
+                field.document = document
+            }
+            field.label = f.isCustom ? (label.isEmpty ? String(localized: "Custom field") : label) : f.label
+            field.isProtected = isProtected
+            field.sortIndex = index
+            if isProtected {
+                field.sealedValue = try vault.seal(value, context: field.id)
+                field.plainValue = nil
+            } else {
+                field.plainValue = value
+                field.sealedValue = nil
+            }
+            kept.insert(field.id)
+            index += 1
+        }
+        for (id, field) in existingFields where !kept.contains(id) { context.delete(field) }
+
+        let template = draft.template
+        func indexValue(_ key: String?) -> String? {
+            guard let key, let f = draft.fields.first(where: { !$0.isCustom && $0.key == key }) else { return nil }
+            return expiryDateFromValue(kind: f.kind, value: f.normalized)
+        }
+        document.issueDate = indexValue(template.issueDateKey)
+        document.expiryDate = indexValue(template.expiryDateKey)
+
+        // Attachments: new files are encrypted to disk before the save, and tracked for rollback.
+        let existingAttachments = Dictionary(uniqueKeysWithValues: document.attachments.map { ($0.id, $0) })
+        for (i, a) in draft.attachments.enumerated() {
+            if let data = a.newData {
+                try attachmentStore.write(data, id: a.id)
+                written.append(a.id)
+                let model = DocumentAttachment(
+                    id: a.id, kindRaw: a.kind.rawValue, label: a.label, pageCount: a.pageCount,
+                    byteCount: data.count, sortIndex: i)
+                context.insert(model)
+                model.document = document
+            } else if let model = existingAttachments[a.id] {
+                model.label = a.label
+                model.sortIndex = i
+            }
+        }
+        let keptAttachments = Set(draft.attachments.map(\.id))
+        let removed = existingAttachments.keys.filter { !keptAttachments.contains($0) }
+        removed.forEach { context.delete(existingAttachments[$0]!) }
+        return (document, Array(removed))
+    }
+
+    func delete(_ document: WalletDocument) throws {
+        let attachmentIDs = document.attachments.map(\.id)
+        let id = document.id
+        context.delete(document)
+        try saveOrRollback()
+        removeFiles(attachmentIDs)
+        reminders?.cancel(documentID: id)
+    }
+
+    /// Removes a single attachment whose file is missing or unreadable. Always user-initiated.
+    func deleteAttachment(_ attachment: DocumentAttachment) throws {
+        let id = attachment.id
+        attachment.document?.updatedAt = .now
+        context.delete(attachment)
+        try saveOrRollback()
+        removeFiles([id])
+    }
+
+    func attachmentFileExists(_ attachment: DocumentAttachment) -> Bool { attachmentStore.exists(attachment.id) }
+
+    private func saveOrRollback() throws {
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+    }
+
+    private func removeFiles(_ ids: [UUID]) {
+        // A leftover file is ciphertext only; failing to delete it must not fail the user action.
+        for id in ids { try? attachmentStore.delete(id) }
+    }
+
+    // MARK: Protected access (authenticated, per action)
+
+    private func authenticate(_ reason: String, _ method: AuthMethod) async throws {
+        privacy.isAuthenticating = true
+        defer { privacy.isAuthenticating = false }
+        try await authenticator.authenticate(reason: reason, method: method)
+    }
+
+    private func plaintext(of field: DocumentField) throws -> String {
+        guard field.isProtected else { return field.plainValue ?? "" }
+        guard let sealed = field.sealedValue else { return "" }
+        return try vault.openString(sealed, context: field.id)
+    }
+
+    func revealValue(of field: DocumentField, method: AuthMethod = .biometrics) async throws -> String {
+        try await authenticate(String(localized: "Reveal \(field.displayLabel)"), method)
+        return try plaintext(of: field)
+    }
+
+    /// Copies without ever displaying the value.
+    func copyValue(of field: DocumentField, to clipboard: SecureClipboard, method: AuthMethod = .biometrics) async throws {
+        if field.isProtected {
+            try await authenticate(String(localized: "Copy \(field.displayLabel)"), method)
+        }
+        clipboard.copy(try plaintext(of: field))
+    }
+
+    func attachmentData(_ attachment: DocumentAttachment, method: AuthMethod = .biometrics) async throws -> Data {
+        try await authenticate(String(localized: "View \(attachment.label)"), method)
+        return try attachmentStore.read(attachment.id)
+    }
+
+    /// Editing exposes protected values, so it authenticates when the document has any.
+    func editableDraft(for document: WalletDocument, method: AuthMethod = .biometrics) async throws -> DocumentDraft {
+        if document.fields.contains(where: { $0.isProtected && $0.sealedValue != nil }) {
+            try await authenticate(String(localized: "Edit \(document.title)"), method)
+        }
+        return try draft(for: document)
+    }
+
+    private func draft(for document: WalletDocument) throws -> DocumentDraft {
+        let template = document.type.template
+        var fields = try document.sortedFields.map { f in
+            DraftField(
+                id: f.id, key: f.key, label: f.label, kind: f.kind, sensitivity: f.sensitivity,
+                isProtected: f.isProtected, isCustom: f.isCustom, value: try plaintext(of: f))
+        }
+        // Offer template fields that were left empty last time.
+        for def in template.fields where !fields.contains(where: { !$0.isCustom && $0.key == def.key }) {
+            fields.append(
+                DraftField(
+                    key: def.key, label: def.label, kind: def.kind, sensitivity: def.sensitivity,
+                    isProtected: def.sensitivity.protectedByDefault, isCustom: false, value: ""))
+        }
+        let order = Dictionary(uniqueKeysWithValues: template.fields.enumerated().map { ($1.key, $0) })
+        fields.sort { (a, b) in
+            (a.isCustom ? Int.max : order[a.key] ?? Int.max) < (b.isCustom ? Int.max : order[b.key] ?? Int.max)
+        }
+        let attachments = document.sortedAttachments.map {
+            DraftAttachment(id: $0.id, kind: $0.kind, label: $0.label, pageCount: $0.pageCount, newData: nil)
+        }
+        return DocumentDraft(
+            existingID: document.id, type: document.type, holderID: document.holder?.id, title: document.title,
+            fields: fields, attachments: attachments, reminderDays: document.reminderDays)
+    }
+
+    // MARK: Backup
+
+    func exportBackup(password: String, method: AuthMethod = .biometrics) async throws -> Data {
+        try await authenticate(String(localized: "Export an encrypted backup"), method)
+        let holders = try holders()
+        let documents = try context.fetch(FetchDescriptor<WalletDocument>())
+        var files: [UUID: Data] = [:]
+        let dtos = try documents.map { doc in
+            for a in doc.attachments where attachmentStore.exists(a.id) {
+                files[a.id] = try attachmentStore.read(a.id)
+            }
+            return DocumentDto(
+                id: doc.id.uuidString, documentType: doc.type, holderId: doc.holder?.id.uuidString ?? "",
+                title: doc.title, issueDate: doc.issueDate, expiryDate: doc.expiryDate,
+                reminderDays: doc.reminderDays.map { UInt32(max(0, $0)) }, notes: nil,
+                fields: try doc.sortedFields.map {
+                    FieldDto(
+                        key: $0.key, label: $0.label, kind: $0.kind, sensitivity: $0.sensitivity,
+                        protected: $0.isProtected, value: try plaintext(of: $0))
+                },
+                attachments: doc.sortedAttachments.filter { files[$0.id] != nil }.map {
+                    AttachmentDto(id: $0.id.uuidString, kind: $0.kind, label: $0.label)
+                },
+                lifecycle: Lifecycle(
+                    createdAt: Int64(doc.createdAt.timeIntervalSince1970),
+                    updatedAt: Int64(doc.updatedAt.timeIntervalSince1970)))
+        }
+        let wallet = WalletDto(
+            schemaVersion: 1,
+            people: holders.map {
+                PersonDto(id: $0.id.uuidString, displayName: $0.name, notes: $0.notes.isEmpty ? nil : $0.notes)
+            },
+            documents: dtos)
+        return try BackupFile.seal(walletJSON: encodeWallet(wallet: wallet), attachments: files, password: password)
+    }
+
+    /// Adds holders and documents from a backup. Records whose id already exists are skipped, never overwritten.
+    /// The restore is atomic: one save at the end, and any failure undoes every insert and new file.
+    func importBackup(_ data: Data, password: String) throws -> (holders: Int, documents: Int) {
+        let (json, files) = try BackupFile.open(data, password: password)
+        let wallet = try decodeWallet(json: json)
+        var restoredHolders: [UUID: Holder] = [:]
+        var restoredDocuments: [WalletDocument] = []
+        var written: [UUID] = []
+        do {
+            for p in wallet.people {
+                guard let id = UUID(uuidString: p.id), try holder(id: id) == nil else { continue }
+                let holder = Holder(id: id, name: p.displayName, notes: p.notes ?? "")
+                context.insert(holder)
+                restoredHolders[id] = holder
+            }
+            for d in wallet.documents {
+                guard let id = UUID(uuidString: d.id), try document(id: id) == nil,
+                    let holderID = UUID(uuidString: d.holderId),
+                    let holder = try restoredHolders[holderID] ?? holder(id: holderID)
+                else { continue }
+                let doc = WalletDocument(
+                    id: id, typeRaw: d.documentType.rawValue, title: d.title, holder: holder,
+                    createdAt: Date(timeIntervalSince1970: TimeInterval(d.lifecycle.createdAt)))
+                doc.updatedAt = Date(timeIntervalSince1970: TimeInterval(d.lifecycle.updatedAt))
+                doc.issueDate = d.issueDate
+                doc.expiryDate = d.expiryDate
+                doc.reminderDays = d.reminderDays.map(Int.init)
+                context.insert(doc)
+                // Backups are untrusted input: card security codes are dropped just as `save(_:)` refuses them.
+                let template = d.documentType.template
+                for (i, f) in d.fields.enumerated() where !isForbiddenFieldLabel(label: f.label) {
+                    // Imported metadata may raise but never lower a template field's sensitivity.
+                    let floor = f.key == "custom" ? nil : template.fields.first { $0.key == f.key }?.sensitivity
+                    let sensitivity = floor.map { $0.rank > f.sensitivity.rank ? $0 : f.sensitivity } ?? f.sensitivity
+                    let isProtected = f.protected || sensitivity.protectionRequired
+                    let field = DocumentField(
+                        key: f.key, label: f.label, kindRaw: f.kind.rawValue, sensitivityRaw: sensitivity.rawValue,
+                        isProtected: isProtected, isCustom: f.key == "custom", sortIndex: i)
+                    if isProtected {
+                        field.sealedValue = try vault.seal(f.value, context: field.id)
+                    } else {
+                        field.plainValue = f.value
+                    }
+                    context.insert(field)
+                    field.document = doc
+                }
+                for (i, a) in d.attachments.enumerated() {
+                    guard let aid = UUID(uuidString: a.id), let bytes = files[aid] else { continue }
+                    let newID = UUID()
+                    try attachmentStore.write(bytes, id: newID)
+                    written.append(newID)
+                    let pages = a.kind == .pdf ? ImageProcessing.pdfPageCount(bytes) ?? 1 : 1
+                    let model = DocumentAttachment(
+                        id: newID, kindRaw: a.kind.rawValue, label: a.label ?? "", pageCount: pages,
+                        byteCount: bytes.count, sortIndex: i)
+                    context.insert(model)
+                    model.document = doc
+                }
+                restoredDocuments.append(doc)
+            }
+            try context.save()
+        } catch {
+            context.rollback()
+            removeFiles(written)
+            throw error
+        }
+        restoredDocuments.forEach { reminders?.update(ReminderInfo($0)) }
+        return (restoredHolders.count, restoredDocuments.count)
+    }
+
+    // MARK: Reset
+
+    /// Explicit, confirmed "erase all data" (also the only way out of a lost encryption key).
+    func eraseEverything() throws {
+        let attachmentIDs = try context.fetch(FetchDescriptor<DocumentAttachment>()).map(\.id)
+        let documentIDs = try context.fetch(FetchDescriptor<WalletDocument>()).map(\.id)
+        try context.delete(model: Holder.self)
+        try context.delete(model: WalletDocument.self)
+        try context.delete(model: DocumentField.self)
+        try context.delete(model: DocumentAttachment.self)
+        try context.save()
+        removeFiles(attachmentIDs)
+        documentIDs.forEach { reminders?.cancel(documentID: $0) }
+        try vault.destroyKey()
+        privacy.lock()
+    }
+}
+
+extension ReminderInfo {
+    init(_ doc: WalletDocument) {
+        self.init(documentID: doc.id, title: doc.title, expiryDate: doc.expiryDate, daysBefore: doc.reminderDays)
+    }
+}

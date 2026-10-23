@@ -1,0 +1,502 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		D0C0000000000000000000B1 /* DocWalletCore in Frameworks */ = {isa = PBXBuildFile; productRef = D0C0000000000000000000P1 /* DocWalletCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		D0C0000000000000000000X1 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = D0C000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D0C0000000000000000000T1;
+			remoteInfo = DocWallet;
+		};
+		D0C0000000000000000000X2 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = D0C000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D0C0000000000000000000T1;
+			remoteInfo = DocWallet;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		D0C0000000000000000000R1 /* DocWallet.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DocWallet.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D0C0000000000000000000R2 /* DocWalletTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DocWalletTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		D0C0000000000000000000R3 /* DocWalletUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DocWalletUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		D0C0000000000000000000G1 /* DocWallet */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = DocWallet;
+			sourceTree = "<group>";
+		};
+		D0C0000000000000000000G2 /* DocWalletTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = DocWalletTests;
+			sourceTree = "<group>";
+		};
+		D0C0000000000000000000G3 /* DocWalletUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = DocWalletUITests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		D0C0000000000000000000F1 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D0C0000000000000000000B1 /* DocWalletCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D0C0000000000000000000F2 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D0C0000000000000000000F3 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		D0C000000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				D0C0000000000000000000G1 /* DocWallet */,
+				D0C0000000000000000000G2 /* DocWalletTests */,
+				D0C0000000000000000000G3 /* DocWalletUITests */,
+				D0C000000000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		D0C000000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				D0C0000000000000000000R1 /* DocWallet.app */,
+				D0C0000000000000000000R2 /* DocWalletTests.xctest */,
+				D0C0000000000000000000R3 /* DocWalletUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		D0C0000000000000000000T1 /* DocWallet */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D0C0000000000000000000L2 /* Build configuration list for PBXNativeTarget "DocWallet" */;
+			buildPhases = (
+				D0C0000000000000000000S1 /* Sources */,
+				D0C0000000000000000000F1 /* Frameworks */,
+				D0C0000000000000000000E1 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				D0C0000000000000000000G1 /* DocWallet */,
+			);
+			name = DocWallet;
+			packageProductDependencies = (
+				D0C0000000000000000000P1 /* DocWalletCore */,
+			);
+			productName = DocWallet;
+			productReference = D0C0000000000000000000R1 /* DocWallet.app */;
+			productType = "com.apple.product-type.application";
+		};
+		D0C0000000000000000000T2 /* DocWalletTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D0C0000000000000000000L3 /* Build configuration list for PBXNativeTarget "DocWalletTests" */;
+			buildPhases = (
+				D0C0000000000000000000S2 /* Sources */,
+				D0C0000000000000000000F2 /* Frameworks */,
+				D0C0000000000000000000E2 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				D0C0000000000000000000D1 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				D0C0000000000000000000G2 /* DocWalletTests */,
+			);
+			name = DocWalletTests;
+			productName = DocWalletTests;
+			productReference = D0C0000000000000000000R2 /* DocWalletTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		D0C0000000000000000000T3 /* DocWalletUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D0C0000000000000000000L4 /* Build configuration list for PBXNativeTarget "DocWalletUITests" */;
+			buildPhases = (
+				D0C0000000000000000000S3 /* Sources */,
+				D0C0000000000000000000F3 /* Frameworks */,
+				D0C0000000000000000000E3 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				D0C0000000000000000000D2 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				D0C0000000000000000000G3 /* DocWalletUITests */,
+			);
+			name = DocWalletUITests;
+			productName = DocWalletUITests;
+			productReference = D0C0000000000000000000R3 /* DocWalletUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		D0C000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					D0C0000000000000000000T1 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					D0C0000000000000000000T2 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = D0C0000000000000000000T1;
+					};
+					D0C0000000000000000000T3 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = D0C0000000000000000000T1;
+					};
+				};
+			};
+			buildConfigurationList = D0C0000000000000000000L1 /* Build configuration list for PBXProject "DocWallet" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+				"zh-Hans",
+			);
+			mainGroup = D0C000000000000000000002;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				D0C0000000000000000000K1 /* XCLocalSwiftPackageReference "Packages/DocWalletCore" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = D0C000000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				D0C0000000000000000000T1 /* DocWallet */,
+				D0C0000000000000000000T2 /* DocWalletTests */,
+				D0C0000000000000000000T3 /* DocWalletUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		D0C0000000000000000000E1 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D0C0000000000000000000E2 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D0C0000000000000000000E3 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		D0C0000000000000000000S1 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D0C0000000000000000000S2 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D0C0000000000000000000S3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		D0C0000000000000000000D1 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D0C0000000000000000000T1 /* DocWallet */;
+			targetProxy = D0C0000000000000000000X1 /* PBXContainerItemProxy */;
+		};
+		D0C0000000000000000000D2 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D0C0000000000000000000T1 /* DocWallet */;
+			targetProxy = D0C0000000000000000000X2 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		D0C0000000000000000000C1 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		D0C0000000000000000000C2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		D0C0000000000000000000C3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = YBHV598MUV;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = DocWallet;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSCameraUsageDescription = "DocWallet uses the camera to scan your documents. Scans stay on this device.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "DocWallet uses Face ID before revealing or copying protected document details.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.jinyangwang27.docwallet;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		D0C0000000000000000000C4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = YBHV598MUV;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = DocWallet;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSCameraUsageDescription = "DocWallet uses the camera to scan your documents. Scans stay on this device.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "DocWallet uses Face ID before revealing or copying protected document details.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.jinyangwang27.docwallet;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		D0C0000000000000000000C5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.jinyangwang27.docwallet.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/DocWallet.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/DocWallet";
+			};
+			name = Debug;
+		};
+		D0C0000000000000000000C6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.jinyangwang27.docwallet.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/DocWallet.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/DocWallet";
+			};
+			name = Release;
+		};
+		D0C0000000000000000000C7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.jinyangwang27.docwallet.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = DocWallet;
+			};
+			name = Debug;
+		};
+		D0C0000000000000000000C8 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.jinyangwang27.docwallet.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = DocWallet;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		D0C0000000000000000000L1 /* Build configuration list for PBXProject "DocWallet" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D0C0000000000000000000C1 /* Debug */,
+				D0C0000000000000000000C2 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D0C0000000000000000000L2 /* Build configuration list for PBXNativeTarget "DocWallet" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D0C0000000000000000000C3 /* Debug */,
+				D0C0000000000000000000C4 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D0C0000000000000000000L3 /* Build configuration list for PBXNativeTarget "DocWalletTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D0C0000000000000000000C5 /* Debug */,
+				D0C0000000000000000000C6 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D0C0000000000000000000L4 /* Build configuration list for PBXNativeTarget "DocWalletUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D0C0000000000000000000C7 /* Debug */,
+				D0C0000000000000000000C8 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		D0C0000000000000000000K1 /* XCLocalSwiftPackageReference "Packages/DocWalletCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/DocWalletCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		D0C0000000000000000000P1 /* DocWalletCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = DocWalletCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = D0C000000000000000000001 /* Project object */;
+}

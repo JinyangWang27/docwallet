@@ -60,3 +60,12 @@ fastlane/report.xml
 fastlane/Preview.html
 fastlane/screenshots/**/*.png
 fastlane/test_output
+
+## DocWallet
+.DS_Store
+# Generated from docwallet-core by scripts/build-core.sh
+Packages/DocWalletCore/DocWalletCoreFFI.xcframework/
+Packages/DocWalletCore/Sources/DocWalletCore/docwallet_core.swift
+Packages/DocWalletCore/CORE_REVISION
+Packages/DocWalletCore/.build/
+build/

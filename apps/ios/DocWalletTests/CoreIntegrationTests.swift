@@ -1,0 +1,76 @@
+import DocWalletCore
+import XCTest
+
+@testable import DocWallet
+
+/// Calls the real Rust core through the UniFFI bindings.
+final class CoreIntegrationTests: XCTestCase {
+    func testTemplatesComeFromRust() {
+        XCTAssertEqual(DocumentType.all.count, 10)
+        let passport = DocumentType.passport.template
+        XCTAssertEqual(passport.category, .identity)
+        XCTAssertEqual(passport.expiryDateKey, "expiry_date")
+        let number = passport.fields.first { $0.key == "document_number" }
+        XCTAssertEqual(number?.sensitivity, .highlySensitive)
+        XCTAssertTrue(number!.sensitivity.protectionRequired)
+        XCTAssertEqual(passport.fields.first { $0.key == "issuing_country" }?.sensitivity, .public)
+        XCTAssertFalse(DocumentType.bankCard.template.fields.contains { $0.key.contains("cvv") })
+    }
+
+    func testRawValueRoundTrips() {
+        for type in DocumentType.all { XCTAssertEqual(DocumentType(rawValue: type.rawValue), type) }
+        for kind in FieldKind.all { XCTAssertEqual(FieldKind(rawValue: kind.rawValue), kind) }
+        for s in Sensitivity.all { XCTAssertEqual(Sensitivity(rawValue: s.rawValue), s) }
+    }
+
+    func testNormalizationAndValidation() {
+        XCTAssertEqual(normalizeField(kind: .cardNumber, value: "4111 1111 1111 1111"), Fixture.cardNumber)
+        XCTAssertNil(validateField(kind: .cardNumber, value: Fixture.cardNumber))
+        XCTAssertEqual(validateField(kind: .cardNumber, value: "4111111111111112"), .invalidChecksum)
+        XCTAssertNil(validateField(kind: .iban, value: Fixture.iban))
+        XCTAssertEqual(normalizeField(kind: .date, value: "01.02.2030"), "2030-02-01")
+        XCTAssertEqual(formatFieldForDisplay(kind: .cardNumber, value: Fixture.cardNumber), "4111 1111 1111 1111")
+        XCTAssertTrue(isForbiddenFieldLabel(label: "CVV"))
+        XCTAssertFalse(isForbiddenFieldLabel(label: "Notes"))
+    }
+
+    func testMRZParsing() throws {
+        let result = try XCTUnwrap(parseMrz(text: "noise\n" + Fixture.mrz, today: "2026-01-01"))
+        XCTAssertTrue(result.valid)
+        XCTAssertEqual(result.documentNumber, Fixture.passportNumber)
+        XCTAssertEqual(result.birthDate, "1974-08-12")
+        XCTAssertEqual(result.expiryDate, "2012-04-15")
+        XCTAssertEqual(result.givenNames, "ANNA MARIA")
+        let tampered = try XCTUnwrap(parseMrz(text: Fixture.mrz.replacingOccurrences(of: "L898902C3", with: "L898902C4"), today: "2026-01-01"))
+        XCTAssertFalse(tampered.valid)
+    }
+
+    func testSuggestionsFlagUnverifiedValues() {
+        let s = suggestFields(documentType: .passport, ocrText: Fixture.mrz, today: "2026-01-01")
+        XCTAssertEqual(s.first { $0.key == "document_number" }?.verified, true)
+        XCTAssertEqual(s.first { $0.key == "surname" }?.verified, false)
+    }
+
+    func testExpiryStatusBoundaries() {
+        XCTAssertEqual(expiryStatus(expiry: nil, today: "2026-01-01", warningDays: 30), .noExpiry)
+        XCTAssertEqual(expiryStatus(expiry: "2026-01-01", today: "2026-01-01", warningDays: 30), .expiringSoon(daysRemaining: 0))
+        XCTAssertEqual(expiryStatus(expiry: "2025-12-31", today: "2026-01-01", warningDays: 30), .expired(daysAgo: 1))
+        XCTAssertEqual(expiryStatus(expiry: "2026-02-01", today: "2026-01-01", warningDays: 30), .valid(daysRemaining: 31))
+        XCTAssertEqual(expiryDateFromValue(kind: .monthYear, value: "02/28"), "2028-02-29")
+        XCTAssertEqual(reminderDate(expiry: "2026-03-01", daysBefore: 30, today: "2026-01-01"), "2026-01-30")
+    }
+
+    func testWalletDtoRoundTrip() throws {
+        let wallet = WalletDto(
+            schemaVersion: 1, people: [PersonDto(id: "p", displayName: "Sam", notes: nil)], documents: [])
+        let json = try encodeWallet(wallet: wallet)
+        XCTAssertEqual(try decodeWallet(json: json), wallet)
+        XCTAssertThrowsError(try decodeWallet(json: #"{"schema_version":99,"people":[],"documents":[]}"#))
+    }
+
+    func testISODay() {
+        let date = ISODay.date(from: "2030-07-04")!
+        XCTAssertEqual(ISODay.string(from: date), "2030-07-04")
+        XCTAssertNil(ISODay.date(from: "garbage"))
+    }
+}

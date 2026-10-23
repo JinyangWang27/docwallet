@@ -1,0 +1,149 @@
+import LocalAuthentication
+import SwiftUI
+import XCTest
+
+@testable import DocWallet
+
+final class VaultTests: XCTestCase {
+    private var dir: URL!
+
+    override func setUpWithError() throws {
+        dir = FileManager.default.temporaryDirectory.appending(path: "vault-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() { try? FileManager.default.removeItem(at: dir) }
+
+    private func vault(_ keys: InMemoryKeyStore) -> Vault { Vault(keyStore: keys, markerURL: dir.appending(path: "marker")) }
+
+    func testRoundTripAndCiphertextHidesPlaintext() throws {
+        let keys = InMemoryKeyStore()
+        let v = vault(keys)
+        let id = UUID()
+        let sealed = try v.seal(Fixture.passportNumber, context: id)
+        XCTAssertNil(sealed.range(of: Data(Fixture.passportNumber.utf8)))
+        XCTAssertEqual(sealed.first, 1)
+        XCTAssertEqual(try v.openString(sealed, context: id), Fixture.passportNumber)
+        // A fresh vault over the same key store (an app relaunch) still decrypts.
+        XCTAssertEqual(try vault(keys).openString(sealed, context: id), Fixture.passportNumber)
+        XCTAssertEqual(keys.data?.count, 32)
+    }
+
+    func testCiphertextIsBoundToItsRecord() throws {
+        let v = vault(InMemoryKeyStore())
+        let sealed = try v.seal("value", context: UUID())
+        XCTAssertThrowsError(try v.open(sealed, context: UUID())) { XCTAssertEqual($0 as? VaultError, .corrupted) }
+    }
+
+    func testCorruptedCiphertextIsDetected() throws {
+        let v = vault(InMemoryKeyStore())
+        let id = UUID()
+        var sealed = try v.seal("value", context: id)
+        sealed[sealed.count - 1] ^= 0xFF
+        XCTAssertThrowsError(try v.open(sealed, context: id)) { XCTAssertEqual($0 as? VaultError, .corrupted) }
+        XCTAssertThrowsError(try v.open(Data([1, 2, 3]), context: id)) { XCTAssertEqual($0 as? VaultError, .corrupted) }
+        XCTAssertThrowsError(try v.open(Data(), context: id)) { XCTAssertEqual($0 as? VaultError, .corrupted) }
+    }
+
+    func testMissingKeyIsReportedAndNeverSilentlyReplaced() throws {
+        let keys = InMemoryKeyStore()
+        _ = try vault(keys).seal("value", context: UUID())
+        keys.data = nil  // e.g. Keychain reset
+        let v = vault(keys)
+        XCTAssertEqual(v.checkAvailability(), .keyMissing)
+        XCTAssertThrowsError(try v.seal("other", context: UUID())) { XCTAssertEqual($0 as? VaultError, .keyMissing) }
+        XCTAssertNil(keys.data, "a replacement key must not be created while encrypted data may exist")
+    }
+
+    func testRealKeychainStore() throws {
+        let store = KeychainKeyStore(service: "io.github.jinyangwang27.docwallet.tests", account: UUID().uuidString)
+        defer { try? store.delete() }
+        XCTAssertNil(try store.load())
+        try store.save(Data(repeating: 7, count: 32))
+        XCTAssertEqual(try store.load(), Data(repeating: 7, count: 32))
+        try store.delete()
+        XCTAssertNil(try store.load())
+    }
+}
+
+final class AuthenticatorTests: XCTestCase {
+    func testLAErrorMapping() {
+        func map(_ code: LAError.Code) -> AuthError {
+            LocalAuthenticator.map(NSError(domain: LAError.errorDomain, code: code.rawValue))
+        }
+        XCTAssertEqual(map(.userCancel), .cancelled)
+        XCTAssertEqual(map(.systemCancel), .cancelled)
+        XCTAssertEqual(map(.authenticationFailed), .failed)
+        XCTAssertEqual(map(.biometryLockout), .biometryLockout)
+        XCTAssertEqual(map(.biometryNotEnrolled), .biometryNotEnrolled)
+        XCTAssertEqual(map(.biometryNotAvailable), .biometryUnavailable)
+        XCTAssertEqual(map(.passcodeNotSet), .passcodeNotSet)
+        XCTAssertEqual(LocalAuthenticator.map(nil), .other)
+    }
+
+    func testPasscodeFallbackIsOnlyOfferedWhenBiometricsCannotWork() {
+        XCTAssertTrue(AuthError.biometryLockout.allowsPasscodeFallback)
+        XCTAssertTrue(AuthError.biometryNotEnrolled.allowsPasscodeFallback)
+        XCTAssertFalse(AuthError.cancelled.allowsPasscodeFallback)
+        XCTAssertFalse(AuthError.failed.allowsPasscodeFallback)
+    }
+}
+
+final class ClipboardTests: XCTestCase {
+    func testCopyIsLocalOnlyAndExpires() throws {
+        let board = FakePasteboard()
+        let now = Date(timeIntervalSince1970: 1_000)
+        SecureClipboard(pasteboard: board).copy(Fixture.iban, now: now)
+        XCTAssertEqual(board.string, Fixture.iban)
+        XCTAssertEqual(board.options[.localOnly] as? Bool, true)
+        XCTAssertEqual(board.options[.expirationDate] as? Date, now.addingTimeInterval(60))
+    }
+
+    func testConfigurableExpiry() {
+        let board = FakePasteboard()
+        let now = Date()
+        SecureClipboard(pasteboard: board, expiry: 120).copy("x", now: now)
+        XCTAssertEqual(board.options[.expirationDate] as? Date, now.addingTimeInterval(120))
+        XCTAssertEqual(SecureClipboard.defaultExpiry, 60)
+    }
+}
+
+@MainActor
+final class PrivacySessionTests: XCTestCase {
+    func testBackgroundLockClearsRevealedValues() {
+        let session = PrivacySession()
+        let id = UUID()
+        session.reveal("secret", for: id)
+        XCTAssertEqual(session.revealed[id], "secret")
+        let generation = session.lockGeneration
+        session.lock()
+        XCTAssertTrue(session.revealed.isEmpty)
+        XCTAssertEqual(session.lockGeneration, generation + 1)
+    }
+
+    func testPrivacyShieldAlwaysCoversInBackground() {
+        XCTAssertTrue(PrivacyShield.shouldCover(phase: .background, isAuthenticating: true), "Face ID pending must not skip the cover")
+        XCTAssertTrue(PrivacyShield.shouldCover(phase: .background, isAuthenticating: false))
+        XCTAssertTrue(PrivacyShield.shouldCover(phase: .inactive, isAuthenticating: false))
+        XCTAssertFalse(PrivacyShield.shouldCover(phase: .inactive, isAuthenticating: true), "no flash over the Face ID prompt")
+        XCTAssertFalse(PrivacyShield.shouldCover(phase: .active, isAuthenticating: false))
+    }
+
+    func testRevealAgainGetsAFullDuration() async throws {
+        let session = PrivacySession()
+        let id = UUID()
+        session.reveal("secret", for: id, for: .milliseconds(100))
+        session.hide(id)
+        session.reveal("secret", for: id, for: .seconds(30))
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(session.revealed[id], "secret", "the first reveal's timer must not hide the second")
+    }
+
+    func testRevealAutoHides() async throws {
+        let session = PrivacySession()
+        let id = UUID()
+        session.reveal("secret", for: id, for: .milliseconds(50))
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertNil(session.revealed[id])
+    }
+}
