@@ -1,0 +1,26 @@
+[package]
+name = "docwallet-ffi"
+description = "UniFFI adapter exposing docwallet-core to Swift (and other UniFFI languages)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["lib", "staticlib", "cdylib"]
+name = "docwallet_ffi"
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["cli"]
+
+[features]
+cli = ["uniffi/cli"]
+
+[dependencies]
+docwallet-core = { path = "../docwallet-core" }
+serde_json = "1"
+uniffi = "0.32"

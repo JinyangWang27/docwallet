@@ -1,0 +1,352 @@
+//! ICAO 9303 machine-readable zone parsing (TD1 ID cards, TD2, TD3 passports).
+
+use crate::date::Date;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MrzFormat {
+    Td1,
+    Td2,
+    Td3,
+}
+
+impl MrzFormat {
+    fn shape(self) -> (usize, usize) {
+        match self {
+            MrzFormat::Td1 => (3, 30),
+            MrzFormat::Td2 => (2, 36),
+            MrzFormat::Td3 => (2, 44),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MrzChecks {
+    pub document_number: bool,
+    pub birth_date: bool,
+    pub expiry_date: bool,
+    pub composite: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MrzResult {
+    pub format: MrzFormat,
+    pub document_code: String,
+    pub issuing_country: String,
+    pub surname: String,
+    pub given_names: String,
+    pub document_number: String,
+    pub nationality: String,
+    pub birth_date: Option<Date>,
+    pub sex: String,
+    pub expiry_date: Option<Date>,
+    pub optional_data: String,
+    pub checks: MrzChecks,
+    /// True only when every check digit matches.
+    pub valid: bool,
+    /// The normalized MRZ lines joined with `\n`.
+    pub raw: String,
+}
+
+pub fn char_value(c: char) -> Option<u32> {
+    match c {
+        '<' => Some(0),
+        '0'..='9' => c.to_digit(10),
+        'A'..='Z' => Some(c as u32 - 'A' as u32 + 10),
+        _ => None,
+    }
+}
+
+pub fn check_digit(s: &str) -> Option<u32> {
+    const W: [u32; 3] = [7, 3, 1];
+    s.chars()
+        .enumerate()
+        .try_fold(0, |acc, (i, c)| Some(acc + char_value(c)? * W[i % 3]))
+        .map(|sum| sum % 10)
+}
+
+fn check(field: &str, digit: char) -> bool {
+    // An all-filler optional field may carry '<' as its check digit.
+    let expected = if digit == '<' { Some(0) } else { digit.to_digit(10) };
+    expected.is_some() && check_digit(field) == expected
+}
+
+/// OCR often confuses letters and digits; only applied where the spec requires digits.
+fn repair_digits(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            'O' | 'Q' | 'D' => '0',
+            'I' | 'L' => '1',
+            'Z' => '2',
+            'S' => '5',
+            'G' => '6',
+            'B' => '8',
+            other => other,
+        })
+        .collect()
+}
+
+fn text(s: &str) -> String {
+    s.trim_end_matches('<').replace('<', " ").trim().to_string()
+}
+
+fn yymmdd(s: &str, birth: bool, today: Date) -> Option<Date> {
+    let yy: i32 = s.get(0..2)?.parse().ok()?;
+    let century = if birth {
+        if yy > today.year % 100 {
+            1900
+        } else {
+            2000
+        }
+    } else if 2000 + yy > today.year + 50 {
+        1900
+    } else {
+        2000
+    };
+    Date::new(
+        century + yy,
+        s.get(2..4)?.parse().ok()?,
+        s.get(4..6)?.parse().ok()?,
+    )
+}
+
+fn names(s: &str) -> (String, String) {
+    let s = s.trim_end_matches('<');
+    match s.split_once("<<") {
+        Some((surname, given)) => (text(surname), text(given)),
+        None => (text(s), String::new()),
+    }
+}
+
+/// Repairs digit-only positions (given as ranges) of a line in place.
+fn with_digits(line: &str, ranges: &[std::ops::Range<usize>]) -> String {
+    let mut out: Vec<char> = line.chars().collect();
+    for r in ranges {
+        let fixed: Vec<char> = repair_digits(&line[r.clone()]).chars().collect();
+        out[r.clone()].copy_from_slice(&fixed);
+    }
+    out.into_iter().collect()
+}
+
+fn parse_lines(format: MrzFormat, lines: &[String], today: Date) -> MrzResult {
+    let mut checks = MrzChecks {
+        document_number: false,
+        birth_date: false,
+        expiry_date: false,
+        composite: false,
+    };
+    let (code, country, number, nationality, birth, sex, expiry, optional, name_field);
+    match format {
+        MrzFormat::Td3 | MrzFormat::Td2 => {
+            let l1 = &lines[0];
+            let len = l1.len();
+            let l2 = with_digits(&lines[1], &[13..20, 21..28, len - 1..len]);
+            let l2 = l2.as_str();
+            checks.document_number = check(&l2[0..9], l2.as_bytes()[9] as char);
+            checks.birth_date = check(&l2[13..19], l2.as_bytes()[19] as char);
+            checks.expiry_date = check(&l2[21..27], l2.as_bytes()[27] as char);
+            let composite_src = if format == MrzFormat::Td3 {
+                // Personal number has its own check digit at 42.
+                checks.document_number &= check(&l2[28..42], l2.as_bytes()[42] as char);
+                format!("{}{}{}", &l2[0..10], &l2[13..20], &l2[21..43])
+            } else {
+                format!("{}{}{}", &l2[0..10], &l2[13..20], &l2[21..35])
+            };
+            checks.composite = check(&composite_src, l2.as_bytes()[len - 1] as char);
+            code = text(&l1[0..2]);
+            country = text(&l1[2..5]);
+            name_field = l1[5..].to_string();
+            number = text(&l2[0..9]);
+            nationality = text(&l2[10..13]);
+            birth = l2[13..19].to_string();
+            sex = l2[20..21].to_string();
+            expiry = l2[21..27].to_string();
+            optional = text(&l2[28..len - 2]);
+        }
+        MrzFormat::Td1 => {
+            let l1 = &lines[0];
+            let l2 = with_digits(&lines[1], &[0..7, 8..15, 29..30]);
+            let l2 = l2.as_str();
+            let mut doc = l1[5..14].to_string();
+            let mut doc_check = l1.as_bytes()[14] as char;
+            let mut opt1 = l1[15..30].to_string();
+            if doc_check == '<' {
+                // Long document number: continues in optional data, last char is the check digit.
+                let ext = opt1.trim_end_matches('<');
+                if let Some(last) = ext.chars().last() {
+                    doc.push_str(&ext[..ext.len() - 1]);
+                    doc_check = last;
+                    opt1 = String::new();
+                }
+            }
+            checks.document_number = check(&doc, doc_check);
+            checks.birth_date = check(&l2[0..6], l2.as_bytes()[6] as char);
+            checks.expiry_date = check(&l2[8..14], l2.as_bytes()[14] as char);
+            let composite_src = format!("{}{}{}{}", &l1[5..30], &l2[0..7], &l2[8..15], &l2[18..29]);
+            checks.composite = check(&composite_src, l2.as_bytes()[29] as char);
+            code = text(&l1[0..2]);
+            country = text(&l1[2..5]);
+            number = text(&doc);
+            nationality = text(&l2[15..18]);
+            birth = l2[0..6].to_string();
+            sex = l2[7..8].to_string();
+            expiry = l2[8..14].to_string();
+            optional = [text(&opt1), text(&l2[18..29])]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            name_field = lines[2].clone();
+        }
+    }
+    let (surname, given_names) = names(&name_field);
+    let valid = checks.document_number && checks.birth_date && checks.expiry_date && checks.composite;
+    MrzResult {
+        format,
+        document_code: code,
+        issuing_country: country,
+        surname,
+        given_names,
+        document_number: number,
+        nationality,
+        birth_date: yymmdd(&birth, true, today),
+        sex: if sex == "<" { "X".into() } else { sex },
+        expiry_date: yymmdd(&expiry, false, today),
+        optional_data: optional,
+        checks,
+        valid,
+        raw: lines.join("\n"),
+    }
+}
+
+fn clean_line(line: &str) -> String {
+    line.to_uppercase()
+        .replace(['«', '‹'], "<")
+        .chars()
+        .filter(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '<')
+        .collect()
+}
+
+/// Finds and parses an MRZ anywhere in OCR output (or a pasted MRZ).
+/// Returns the candidate with the most passing check digits; callers must still
+/// show the result to the user for confirmation unless `valid` is true.
+pub fn parse_mrz(text: &str, today: Date) -> Option<MrzResult> {
+    let lines: Vec<String> = text
+        .lines()
+        .map(clean_line)
+        .filter(|l| l.len() >= 26 && l.contains('<'))
+        .collect();
+    let score = |r: &MrzResult| {
+        let c = &r.checks;
+        [c.document_number, c.birth_date, c.expiry_date, c.composite]
+            .iter()
+            .filter(|b| **b)
+            .count()
+    };
+    let mut best: Option<MrzResult> = None;
+    for format in [MrzFormat::Td3, MrzFormat::Td2, MrzFormat::Td1] {
+        let (count, width) = format.shape();
+        for window in lines.windows(count) {
+            // OCR frequently drops trailing fillers; tolerate a few missing characters.
+            if window.iter().any(|l| l.len() > width || l.len() + 4 < width) {
+                continue;
+            }
+            let padded: Vec<String> = window.iter().map(|l| format!("{l:<<width$}")).collect();
+            let result = parse_lines(format, &padded, today);
+            if best.as_ref().is_none_or(|b| score(&result) > score(b)) {
+                best = Some(result);
+            }
+        }
+    }
+    best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn today() -> Date {
+        Date::new(2026, 1, 1).unwrap()
+    }
+
+    // ICAO 9303 specimen data (fictional "Utopia").
+    const TD3: &str =
+        "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<\nL898902C36UTO7408122F1204159ZE184226B<<<<<10";
+    const TD1: &str =
+        "I<UTOD231458907<<<<<<<<<<<<<<<\n7408122F1204159UTO<<<<<<<<<<<6\nERIKSSON<<ANNA<MARIA<<<<<<<<<<";
+    const TD2: &str = "I<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<\nD231458907UTO7408122F1204159<<<<<<<6";
+
+    #[test]
+    fn check_digits() {
+        assert_eq!(check_digit("L898902C3"), Some(6));
+        assert_eq!(check_digit("740812"), Some(2));
+        assert_eq!(check_digit("120415"), Some(9));
+        assert_eq!(check_digit("<<<"), Some(0));
+        assert_eq!(check_digit("a"), None);
+    }
+
+    #[test]
+    fn td3_passport() {
+        let r = parse_mrz(TD3, today()).unwrap();
+        assert_eq!(r.format, MrzFormat::Td3);
+        assert!(r.valid, "{:?}", r.checks);
+        assert_eq!(r.document_code, "P");
+        assert_eq!(r.issuing_country, "UTO");
+        assert_eq!(r.surname, "ERIKSSON");
+        assert_eq!(r.given_names, "ANNA MARIA");
+        assert_eq!(r.document_number, "L898902C3");
+        assert_eq!(r.birth_date, Date::new(1974, 8, 12));
+        assert_eq!(r.expiry_date, Date::new(2012, 4, 15));
+        assert_eq!(r.sex, "F");
+        assert_eq!(r.optional_data, "ZE184226B");
+    }
+
+    #[test]
+    fn td1_and_td2() {
+        let r = parse_mrz(TD1, today()).unwrap();
+        assert_eq!(r.format, MrzFormat::Td1);
+        assert!(r.valid, "{:?}", r.checks);
+        assert_eq!(r.document_number, "D23145890");
+        assert_eq!(r.surname, "ERIKSSON");
+        let r = parse_mrz(TD2, today()).unwrap();
+        assert_eq!(r.format, MrzFormat::Td2);
+        assert!(r.valid, "{:?}", r.checks);
+        assert_eq!(r.nationality, "UTO");
+    }
+
+    #[test]
+    fn finds_mrz_in_noisy_ocr() {
+        let ocr = "PASSPORT\nUtopia\nSurname / Nom\nERIKSSON\np<utoeriksson«anna<maria<<<<<<<<<<<<<<<<<<<\nL898902C36UT07408122F12O4159ZE184226B<<<<<10\n";
+        let r = parse_mrz(ocr, today()).unwrap();
+        // Name separator was misread as a single '«' so given names merge into the surname.
+        assert_eq!(r.document_number, "L898902C3");
+        assert_eq!(r.birth_date, Date::new(1974, 8, 12));
+        assert!(r.checks.expiry_date, "O in the date is repaired to 0");
+    }
+
+    #[test]
+    fn tolerates_dropped_fillers() {
+        let r = parse_mrz(
+            "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<\nL898902C36UTO7408122F1204159ZE184226B<<<<<10",
+            today(),
+        )
+        .unwrap();
+        assert!(r.valid);
+    }
+
+    #[test]
+    fn detects_tampering() {
+        let bad = TD3.replace("L898902C3", "L898902C4");
+        let r = parse_mrz(&bad, today()).unwrap();
+        assert!(!r.valid);
+        assert!(!r.checks.document_number);
+        assert!(r.checks.birth_date);
+    }
+
+    #[test]
+    fn rejects_non_mrz() {
+        assert!(parse_mrz("hello world\nnothing here", today()).is_none());
+        assert!(parse_mrz("", today()).is_none());
+    }
+}
