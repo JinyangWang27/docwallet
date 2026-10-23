@@ -162,7 +162,9 @@ fn parse_lines(format: MrzFormat, lines: &[String], today: Date) -> MrzResult {
             birth = l2[13..19].to_string();
             sex = l2[20..21].to_string();
             expiry = l2[21..27].to_string();
-            optional = text(&l2[28..len - 2]);
+            // TD3: optional 28..42 + its check digit at 42; TD2: optional 28..35.
+            let optional_end = if format == MrzFormat::Td3 { 42 } else { 35 };
+            optional = text(&l2[28..optional_end]);
         }
         MrzFormat::Td1 => {
             let l1 = &lines[0];
@@ -232,11 +234,7 @@ fn clean_line(line: &str) -> String {
 /// Returns the candidate with the most passing check digits; callers must still
 /// show the result to the user for confirmation unless `valid` is true.
 pub fn parse_mrz(text: &str, today: Date) -> Option<MrzResult> {
-    let lines: Vec<String> = text
-        .lines()
-        .map(clean_line)
-        .filter(|l| l.len() >= 26 && l.contains('<'))
-        .collect();
+    let lines: Vec<String> = text.lines().map(clean_line).filter(|l| l.len() >= 26).collect();
     let score = |r: &MrzResult| {
         let c = &r.checks;
         [c.document_number, c.birth_date, c.expiry_date, c.composite]
@@ -249,7 +247,10 @@ pub fn parse_mrz(text: &str, today: Date) -> Option<MrzResult> {
         let (count, width) = format.shape();
         for window in lines.windows(count) {
             // OCR frequently drops trailing fillers; tolerate a few missing characters.
-            if window.iter().any(|l| l.len() > width || l.len() + 4 < width) {
+            // A fully populated line may have no fillers, but every MRZ has some in its window.
+            if window.iter().any(|l| l.len() > width || l.len() + 4 < width)
+                || !window.iter().any(|l| l.contains('<'))
+            {
                 continue;
             }
             let padded: Vec<String> = window.iter().map(|l| format!("{l:<<width$}")).collect();
@@ -342,6 +343,41 @@ mod tests {
         assert!(!r.valid);
         assert!(!r.checks.document_number);
         assert!(r.checks.birth_date);
+    }
+
+    /// Builds a line-2 body followed by its check digit.
+    fn with_check(s: &str) -> String {
+        format!("{s}{}", check_digit(s).unwrap())
+    }
+
+    #[test]
+    fn td3_line_without_fillers() {
+        let doc = with_check("AB1234567");
+        let dob = with_check("900101");
+        let exp = with_check("300101");
+        let personal = with_check("PERSONALNUMBER");
+        let composite = check_digit(&format!("{doc}{dob}{exp}{personal}")).unwrap();
+        let l2 = format!("{doc}UTO{dob}F{exp}{personal}{composite}");
+        assert_eq!(l2.len(), 44);
+        assert!(!l2.contains('<'));
+        let l1 = format!("{:<<44}", "P<UTOSAMPLE<<SAM");
+        let r = parse_mrz(&format!("{l1}\n{l2}"), today()).unwrap();
+        assert!(r.valid, "{:?}", r.checks);
+        assert_eq!(r.optional_data, "PERSONALNUMBER");
+    }
+
+    #[test]
+    fn td2_keeps_full_optional_data() {
+        let doc = with_check("D23145890");
+        let dob = with_check("740812");
+        let exp = with_check("120415");
+        let composite = check_digit(&format!("{doc}{dob}{exp}ABCDEFG")).unwrap();
+        let l2 = format!("{doc}UTO{dob}F{exp}ABCDEFG{composite}");
+        assert_eq!(l2.len(), 36);
+        let r = parse_mrz(&format!("I<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<\n{l2}"), today()).unwrap();
+        assert_eq!(r.format, MrzFormat::Td2);
+        assert!(r.valid, "{:?}", r.checks);
+        assert_eq!(r.optional_data, "ABCDEFG");
     }
 
     #[test]

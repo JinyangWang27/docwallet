@@ -95,19 +95,12 @@ fn find_iban(text: &str) -> Option<String> {
 }
 
 fn find_card_number(text: &str) -> Option<String> {
-    for line in text.lines() {
-        let digits: String = line.chars().filter(|c| c.is_ascii_digit() || *c == ' ').collect();
-        let digits = normalize(FieldKind::CardNumber, &digits);
-        for len in (12..=19.min(digits.len())).rev() {
-            for start in 0..=digits.len() - len {
-                let candidate = &digits[start..start + len];
-                if luhn_valid(candidate) {
-                    return Some(candidate.to_string());
-                }
-            }
-        }
-    }
-    None
+    // Whole digit runs only (spaces/dashes between groups allowed): trimming digits off a
+    // number that fails Luhn could otherwise produce a different number that passes.
+    text.split(|c: char| !(c.is_ascii_digit() || c == ' ' || c == '-'))
+        .flat_map(|run| run.split("  "))
+        .map(|run| normalize(FieldKind::CardNumber, run))
+        .find(|n| (12..=19).contains(&n.len()) && luhn_valid(n))
 }
 
 fn find_month_year(text: &str) -> Option<String> {
@@ -157,6 +150,15 @@ mod tests {
         let exp = get("card_expiry").unwrap();
         assert_eq!(exp.value, "07/31");
         assert!(!exp.verified);
+    }
+
+    #[test]
+    fn card_number_failing_luhn_is_not_trimmed_into_a_valid_one() {
+        assert_eq!(find_card_number("4111111111111112"), None);
+        assert_eq!(
+            find_card_number("Card 4111-1111-1111-1111 exp"),
+            Some("4111111111111111".into())
+        );
     }
 
     #[test]

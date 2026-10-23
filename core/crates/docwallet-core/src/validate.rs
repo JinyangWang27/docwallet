@@ -72,6 +72,10 @@ fn normalize_date(raw: &str) -> Option<String> {
 /// Accepts `MM/YY`, `MM/YYYY`, `MM-YY`, `MMYY`; returns `MM/YY`.
 fn normalize_month_year(raw: &str) -> Option<String> {
     let digits: String = raw.chars().filter(|c| !c.is_whitespace()).collect();
+    // Byte slicing below is only safe on ASCII.
+    if !digits.is_ascii() {
+        return None;
+    }
     let (m, y) = match digits.split_once(['/', '-']) {
         Some((m, y)) => (m, y),
         None if digits.len() == 4 => digits.split_at(2),
@@ -248,6 +252,16 @@ mod tests {
         );
         assert_eq!(normalize(K::MonthYear, "7/2031"), "07/31");
         assert_eq!(normalize(K::MonthYear, "0731"), "07/31");
+        assert_eq!(
+            normalize(K::MonthYear, "1€"),
+            "1€",
+            "non-ASCII input must not panic"
+        );
+        assert_eq!(
+            validate(K::MonthYear, "1€"),
+            Some(ValidationIssue::InvalidMonthYear)
+        );
+        assert_eq!(expiry_date_from_value(K::MonthYear, "1€"), None);
         assert_eq!(normalize(K::Sex, "female"), "F");
         assert_eq!(normalize(K::Country, " d "), "D");
         assert_eq!(

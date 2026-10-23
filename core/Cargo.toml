@@ -7,7 +7,7 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/JinyangWang27/docwallet-core"
-rust-version = "1.82"
+rust-version = "1.88"
 
 [profile.release]
 lto = true
