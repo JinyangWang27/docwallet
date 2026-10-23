@@ -153,6 +153,7 @@ pub struct PersonDto {
     pub id: String,
     pub display_name: String,
     pub notes: Option<String>,
+    pub aliases: Vec<String>,
 }
 
 #[uniffi::remote(Record)]

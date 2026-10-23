@@ -14,6 +14,9 @@ pub struct PersonDto {
     pub display_name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
+    /// Other names for the same person (e.g. after combining two people), used to match scans.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,6 +88,7 @@ mod tests {
                 id: "p1".into(),
                 display_name: "Sam Sample".into(),
                 notes: None,
+                aliases: vec!["SAMPLE SAM".into()],
             }],
             documents: vec![DocumentDto {
                 id: "d1".into(),
@@ -133,6 +137,8 @@ mod tests {
             .replace("2030-01-01", "2030-02-30");
         assert!(serde_json::from_str::<WalletDto>(&bad).is_err());
         let minimal = r#"{"id":"p","display_name":"A"}"#;
-        assert_eq!(serde_json::from_str::<PersonDto>(minimal).unwrap().notes, None);
+        let person = serde_json::from_str::<PersonDto>(minimal).unwrap();
+        assert_eq!(person.notes, None);
+        assert!(person.aliases.is_empty(), "backups without aliases still load");
     }
 }
