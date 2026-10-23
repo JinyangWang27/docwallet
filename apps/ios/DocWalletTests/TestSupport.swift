@@ -61,7 +61,7 @@ final class TestWallet {
     /// Simulates an app relaunch: a brand-new container and store over the same files and key.
     func reopen() throws {
         try location.prepare()
-        let schema = Schema(versionedSchema: SchemaV1.self)
+        let schema = Schema(versionedSchema: DocWalletSchema.self)
         container = try ModelContainer(
             for: schema, migrationPlan: DocWalletMigrationPlan.self,
             configurations: ModelConfiguration(schema: schema, url: location.store))

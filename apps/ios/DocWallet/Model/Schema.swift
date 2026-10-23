@@ -2,14 +2,14 @@ import DocWalletCore
 import Foundation
 import SwiftData
 
-typealias Holder = SchemaV1.Holder
-typealias WalletDocument = SchemaV1.WalletDocument
-typealias DocumentField = SchemaV1.DocumentField
-typealias DocumentAttachment = SchemaV1.DocumentAttachment
+typealias Holder = DocWalletSchema.Holder
+typealias WalletDocument = DocWalletSchema.WalletDocument
+typealias DocumentField = DocWalletSchema.DocumentField
+typealias DocumentAttachment = DocWalletSchema.DocumentAttachment
 
-/// Version 1 of the persisted schema. Add `SchemaV2` + a migration stage rather than editing these models
-/// once a build has shipped.
-enum SchemaV1: VersionedSchema {
+/// The persisted schema. Once a build with real data has shipped, freeze this as a named version and add the
+/// next one plus a migration stage rather than editing these models.
+enum DocWalletSchema: VersionedSchema {
     static let versionIdentifier = Schema.Version(1, 0, 0)
     static var models: [any PersistentModel.Type] {
         [Holder.self, WalletDocument.self, DocumentField.self, DocumentAttachment.self]
@@ -20,6 +20,8 @@ enum SchemaV1: VersionedSchema {
         @Attribute(.unique) var id: UUID
         var name: String
         var notes: String
+        /// Other names for this person (from combining people), matched when scanning.
+        var aliases: [String] = []
         var createdAt: Date
         @Relationship(deleteRule: .cascade, inverse: \WalletDocument.holder)
         var documents: [WalletDocument] = []
@@ -116,7 +118,7 @@ enum SchemaV1: VersionedSchema {
 }
 
 enum DocWalletMigrationPlan: SchemaMigrationPlan {
-    static var schemas: [any VersionedSchema.Type] { [SchemaV1.self] }
+    static var schemas: [any VersionedSchema.Type] { [DocWalletSchema.self] }
     static var stages: [MigrationStage] { [] }
 }
 

@@ -99,7 +99,7 @@ These can't be automated on the simulator:
 DocWallet/
   App/            entry point, root, privacy shield
   Core/           Swift conveniences over UniFFI types (no duplicated domain rules)
-  Model/          SwiftData SchemaV1 + migration plan
+  Model/          SwiftData DocWalletSchema + migration plan
   Security/       Vault (CryptoKit/Keychain), LocalAuthenticator, SecureClipboard, PrivacySession
   Storage/        WalletStore (all persistence + the only route to protected plaintext), drafts, files
   Services/       backup format, reminders

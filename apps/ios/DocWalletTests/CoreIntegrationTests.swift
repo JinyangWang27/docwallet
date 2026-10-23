@@ -62,7 +62,7 @@ final class CoreIntegrationTests: XCTestCase {
 
     func testWalletDtoRoundTrip() throws {
         let wallet = WalletDto(
-            schemaVersion: 1, people: [PersonDto(id: "p", displayName: "Sam", notes: nil)], documents: [])
+            schemaVersion: 1, people: [PersonDto(id: "p", displayName: "Sam", notes: nil, aliases: [])], documents: [])
         let json = try encodeWallet(wallet: wallet)
         XCTAssertEqual(try decodeWallet(json: json), wallet)
         XCTAssertThrowsError(try decodeWallet(json: #"{"schema_version":99,"people":[],"documents":[]}"#))

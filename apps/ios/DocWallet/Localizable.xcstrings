@@ -1,6 +1,16 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "%@ (New)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@（新）"
+          }
+        }
+      }
+    },
     "%@ couldn't be read.": {
       "localizations": {
         "zh-Hans": {
@@ -646,6 +656,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "剪贴板"
+          }
+        }
+      }
+    },
+    "Combine": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "合并"
+          }
+        }
+      }
+    },
+    "Combine %@ into %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将 %1$@ 合并到 %2$@？"
+          }
+        }
+      }
+    },
+    "Combine with Another Person…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "与其他成员合并…"
           }
         }
       }
@@ -1746,6 +1786,16 @@
         }
       }
     },
+    "Moves the other person's documents here and keeps their name as another name.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将另一位成员的证件移到这里，并保留其姓名作为其他名称。"
+          }
+        }
+      }
+    },
     "Name": {
       "localizations": {
         "zh-Hans": {
@@ -2013,6 +2063,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "其他证件"
+          }
+        }
+      }
+    },
+    "Other Names": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他名称"
           }
         }
       }
@@ -2448,6 +2508,16 @@
         }
       }
     },
+    "Scans with any of these names are matched to this person.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫描到这些名称中的任何一个时，都会匹配到此成员。"
+          }
+        }
+      }
+    },
     "Search documents": {
       "localizations": {
         "zh-Hans": {
@@ -2665,6 +2735,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "此数据的加密密钥缺失，无法解密。"
+          }
+        }
+      }
+    },
+    "Their %lld documents move to %@, and %@ is removed from People.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%3$@ 的 %1$lld 份证件将移到 %2$@，%3$@ 将从成员中移除。"
           }
         }
       }

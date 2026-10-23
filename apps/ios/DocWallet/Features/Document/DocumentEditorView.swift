@@ -81,6 +81,7 @@ struct DocumentEditorView: View {
                     TextField("Title", text: $draft.title)
                         .accessibilityIdentifier("documentTitle")
                     Picker("Holder", selection: $draft.holderID) {
+                        if let name = draft.newHolderName { Text("\(name) (New)").tag(UUID?.none) }
                         ForEach(holders) { Text($0.name).tag(Optional($0.id)) }
                     }
                 } header: {
@@ -156,7 +157,9 @@ struct DocumentEditorView: View {
             }
             .onChange(of: photoItems) { _, items in loadPhotos(items) }
             .sheet(item: $suggestionResult) { result in
-                SuggestionsView(result: result, type: draft.type) { draft.apply($0) }
+                SuggestionsView(result: result, type: draft.type) {
+                    draft.applyScan($0, holders: holders)
+                }
             }
             .alert("Something Went Wrong", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
                 Button("OK", role: .cancel) {}

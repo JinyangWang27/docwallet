@@ -20,7 +20,7 @@
     @MainActor
     enum PreviewSupport {
         static func make(populated: Bool = true) -> (ModelContainer, WalletStore) {
-            let schema = Schema(versionedSchema: SchemaV1.self)
+            let schema = Schema(versionedSchema: DocWalletSchema.self)
             let container = try! ModelContainer(for: schema, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
             let tmp = FileManager.default.temporaryDirectory.appending(path: "preview-\(UUID().uuidString)")
             try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)

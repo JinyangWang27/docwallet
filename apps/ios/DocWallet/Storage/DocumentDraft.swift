@@ -39,6 +39,18 @@ final class DocumentDraft: Identifiable {
     let existingID: UUID?
     let type: DocumentType
     var holderID: UUID?
+    /// Set when a scanned name matched no holder. Saving (while `holderID` is nil) then adds a person named after
+    /// the current name fields, so corrections to a misread name carry over.
+    var proposesNewHolder = false
+    var newHolderName: String? {
+        proposesNewHolder && !scannedName.isEmpty ? scannedName.capitalized : nil
+    }
+    private var scannedName: String {
+        ["given_names", "surname"]
+            .compactMap { key in fields.first { !$0.isCustom && $0.key == key }?.value }
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+    }
     var title: String
     var fields: [DraftField]
     var attachments: [DraftAttachment]
@@ -80,7 +92,7 @@ final class DocumentDraft: Identifiable {
     var hasForbiddenField: Bool { fields.contains(where: \.hasForbiddenLabel) }
 
     var canSave: Bool {
-        holderID != nil && !title.trimmingCharacters(in: .whitespaces).isEmpty && !hasForbiddenField
+        (holderID != nil || newHolderName != nil) && !title.trimmingCharacters(in: .whitespaces).isEmpty && !hasForbiddenField
     }
 
     func addCustomField() {
@@ -98,6 +110,39 @@ final class DocumentDraft: Identifiable {
             fields[i].value = s.value
             fields[i].scannedValue = s.value
         }
+    }
+
+    /// Applies scan suggestions; when they include a name, picks the holder for it (see `matchHolder`).
+    func applyScan(_ suggestions: [FieldSuggestion], holders: [Holder]) {
+        apply(suggestions)
+        if suggestions.contains(where: { ["surname", "given_names"].contains($0.key) }) { matchHolder(in: holders) }
+    }
+
+    /// Selects the one holder whose name, or one of their other names, has the same words as the given names
+    /// and surname (any order, ignoring case and accents). Several matches keep the current holder (or none). No match
+    /// proposes a new person "Given Surname", added only when the document is saved.
+    func matchHolder(in holders: [Holder]) {
+        let scanned = Self.nameWords(scannedName)
+        guard !scanned.isEmpty else { return }
+        let matches = holders.filter { ([$0.name] + $0.aliases).contains { Self.nameWords($0) == scanned } }
+        if matches.count == 1 {
+            holderID = matches[0].id
+            proposesNewHolder = false
+        } else if matches.isEmpty {
+            holderID = nil
+            proposesNewHolder = true
+        } else {
+            // Several people match: keep an explicit choice, never add yet another person.
+            proposesNewHolder = false
+        }
+    }
+
+    /// Sorted, so word order doesn't matter but repeated words do ("Ali Ali" isn't "Ali").
+    private static func nameWords(_ name: String) -> [String] {
+        name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .split { !$0.isLetter }
+            .map(String.init)
+            .sorted()
     }
 
     /// Default label for the next attachment: front, back, then numbered pages.

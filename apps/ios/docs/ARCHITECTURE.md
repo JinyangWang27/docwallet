@@ -15,7 +15,7 @@ which builds static libs for `aarch64-apple-ios`, `aarch64-apple-ios-sim`, `x86_
 generates Swift bindings with UniFFI and writes them into the local package
 `Packages/DocWalletCore` (generated files are git-ignored).
 
-## Data model (SwiftData, `SchemaV1` + migration plan)
+## Data model (SwiftData, `DocWalletSchema` + migration plan)
 
 - `Holder` — id, name, notes → documents (cascade).
 - `Document` — id, type, title, holder, issue/expiry date (plaintext index metadata), reminder, timestamps → fields, attachments (cascade).

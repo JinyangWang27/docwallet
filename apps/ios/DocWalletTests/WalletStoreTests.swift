@@ -146,6 +146,54 @@ final class WalletStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: wallet.location.attachments.appending(path: "\(attachmentID.uuidString).dwenc").path))
     }
 
+    func testProposedHolderIsCreatedOnlyBySavingTheDocument() throws {
+        let draft = DocumentDraft(type: .passport, holderID: nil, defaultReminderDays: 30)
+        draft.set("given_names", "ANNA MARIA")
+        draft.set("surname", "ERIKSSON")
+        draft.proposesNewHolder = true
+        draft.set("document_number", Fixture.passportNumber)
+        let doc = try store.save(draft)
+        XCTAssertEqual(try store.holders().map(\.name), ["Anna Maria Eriksson"])
+        XCTAssertEqual(doc.holder?.name, "Anna Maria Eriksson")
+
+        // A save that fails part-way (no key to seal the number) rolls the new person back too.
+        wallet.keyStore.data = nil
+        try wallet.reopen()
+        let failing = DocumentDraft(type: .passport, holderID: nil, defaultReminderDays: 30)
+        failing.set("given_names", "ERIK")
+        failing.set("surname", "ERIKSSON")
+        failing.proposesNewHolder = true
+        failing.set("document_number", "X0000000")
+        XCTAssertThrowsError(try store.save(failing)) { XCTAssertEqual($0 as? VaultError, .keyMissing) }
+        XCTAssertEqual(try store.holders().map(\.name), ["Anna Maria Eriksson"])
+    }
+
+    func testMergeHolderMovesDocumentsAndKeepsNames() async throws {
+        let (sam, doc) = try savePassport()
+        let attachmentID = try XCTUnwrap(doc.attachments.first?.id)
+        let target = try store.createHolder(name: "萨姆")
+        try store.updateHolder(target, name: "萨姆", notes: "Me", aliases: ["Sammy"])
+        try store.updateHolder(sam, name: "Sam Sample", notes: "Old profile")
+        try store.mergeHolder(sam, into: target)
+        let (docID, targetID) = (doc.id, target.id)
+
+        try wallet.reopen()
+        let holders = try store.holders()
+        XCTAssertEqual(holders.map(\.name), ["萨姆"])
+        XCTAssertEqual(holders[0].aliases, ["Sammy", "Sam Sample"])
+        XCTAssertEqual(holders[0].notes, "Me\nOld profile", "the other person's notes are kept")
+        XCTAssertEqual(try store.document(id: docID)?.holder?.id, targetID)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: wallet.location.attachments.appending(path: "\(attachmentID.uuidString).dwenc").path))
+        XCTAssertTrue(wallet.reminders.cancelled.isEmpty)
+
+        // Other names survive a backup.
+        let backup = try await store.exportBackup(password: "correct horse")
+        let other = try TestWallet()
+        defer { other.cleanUp() }
+        _ = try other.store.importBackup(backup, password: "correct horse")
+        XCTAssertEqual(try other.store.holders().first?.aliases, ["Sammy", "Sam Sample"])
+    }
+
     func testRemindersFollowExpiry() throws {
         let (_, doc) = try savePassport()
         XCTAssertEqual(wallet.reminders.updated.last, ReminderInfo(documentID: doc.id, title: "Passport", expiryDate: "2035-04-15", daysBefore: 30))
@@ -277,7 +325,7 @@ final class WalletStoreTests: XCTestCase {
 
     /// Builds a backup file directly, as an untrusted third party could.
     private func craftedBackup(fields: [FieldDto], attachments: [(AttachmentDto, Data)]) throws -> Data {
-        let person = PersonDto(id: UUID().uuidString, displayName: "Sam", notes: nil)
+        let person = PersonDto(id: UUID().uuidString, displayName: "Sam", notes: nil, aliases: [])
         let doc = DocumentDto(
             id: UUID().uuidString, documentType: .bankCard, holderId: person.id, title: "Card",
             issueDate: nil, expiryDate: nil, reminderDays: nil, notes: nil, fields: fields,

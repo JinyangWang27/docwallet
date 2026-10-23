@@ -127,16 +127,56 @@ enum HolderEditTarget: Identifiable {
 struct HolderEditor: View {
     @Environment(WalletStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Query(sort: \Holder.createdAt) private var holders: [Holder]
     let target: HolderEditTarget
     @State private var name = ""
     @State private var notes = ""
+    @State private var aliases: [String] = []
+    @State private var pendingMerge: Holder?
     @State private var failed = false
+
+    private var existing: Holder? {
+        if case .existing(let h) = target { h } else { nil }
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 TextField("Name", text: $name)
                 TextField("Notes (optional)", text: $notes, axis: .vertical).lineLimit(2...4)
+                if !aliases.isEmpty {
+                    Section {
+                        ForEach(aliases, id: \.self) { Text($0) }
+                            .onDelete { aliases.remove(atOffsets: $0) }
+                    } header: {
+                        Text("Other Names")
+                    } footer: {
+                        Text("Scans with any of these names are matched to this person.")
+                    }
+                }
+                if let holder = existing {
+                    let others = holders.filter { $0.id != holder.id }
+                    if !others.isEmpty {
+                        Section {
+                            Menu("Combine with Another Person…") {
+                                ForEach(others) { other in
+                                    Button(other.name) { pendingMerge = other }
+                                }
+                            }
+                        } footer: {
+                            Text("Moves the other person's documents here and keeps their name as another name.")
+                        }
+                    }
+                }
+            }
+            .confirmationDialog(
+                "Combine \(pendingMerge?.name ?? "") into \(existing?.name ?? "")?",
+                isPresented: Binding(get: { pendingMerge != nil }, set: { if !$0 { pendingMerge = nil } }),
+                titleVisibility: .visible
+            ) {
+                Button("Combine") { merge() }
+            } message: {
+                Text("Their \(pendingMerge?.documents.count ?? 0) documents move to \(existing?.name ?? ""), and \(pendingMerge?.name ?? "") is removed from People.")
             }
             .navigationTitle({ if case .new = target { "New Person" } else { "Edit Person" } }())
             .navigationBarTitleDisplayMode(.inline)
@@ -150,18 +190,33 @@ struct HolderEditor: View {
                 if case .existing(let h) = target {
                     name = h.name
                     notes = h.notes
+                    aliases = h.aliases
                 }
             }
             .alert("Couldn't save", isPresented: $failed) { Button("OK", role: .cancel) {} }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
+    }
+
+    private func merge() {
+        guard let source = pendingMerge, let holder = existing else { return }
+        // Keep unsaved edits: add only what the merge brings in to the names and notes being edited.
+        let incoming = [source.name] + source.aliases
+        let incomingNotes = source.notes
+        do {
+            try store.mergeHolder(source, into: holder)
+            aliases += incoming.filter { !aliases.contains($0) && $0 != name.trimmingCharacters(in: .whitespacesAndNewlines) }
+            notes = WalletStore.combinedNotes(notes, incomingNotes)
+        } catch {
+            failed = true
+        }
     }
 
     private func save() {
         do {
             switch target {
             case .new: try store.createHolder(name: name, notes: notes)
-            case .existing(let h): try store.updateHolder(h, name: name, notes: notes)
+            case .existing(let h): try store.updateHolder(h, name: name, notes: notes, aliases: aliases)
             }
             dismiss()
         } catch {

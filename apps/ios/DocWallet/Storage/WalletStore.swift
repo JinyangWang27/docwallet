@@ -48,10 +48,37 @@ final class WalletStore {
         return holder
     }
 
-    func updateHolder(_ holder: Holder, name: String, notes: String) throws {
+    func updateHolder(_ holder: Holder, name: String, notes: String, aliases: [String]? = nil) throws {
         holder.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         holder.notes = notes
+        if let aliases { holder.aliases = Self.otherNames(aliases, excluding: holder.name) }
         try context.save()
+    }
+
+    /// Moves every document of `source` to `target`, keeps the names of `source` as other names of `target` and
+    /// appends its notes, then removes `source`. Documents, attachments and reminders are unchanged apart from their holder.
+    func mergeHolder(_ source: Holder, into target: Holder) throws {
+        guard source.id != target.id else { return }
+        let documents = source.documents
+        documents.forEach { $0.holder = target }
+        // Detach before deleting: the cascade rule would otherwise delete the moved documents.
+        source.documents = []
+        target.aliases = Self.otherNames(target.aliases + [source.name] + source.aliases, excluding: target.name)
+        target.notes = Self.combinedNotes(target.notes, source.notes)
+        context.delete(source)
+        try saveOrRollback()
+    }
+
+    static func combinedNotes(_ notes: String, _ other: String) -> String {
+        [notes, other].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: "\n")
+    }
+
+    /// Trimmed, non-empty, without duplicates or the person's own name.
+    private static func otherNames(_ names: [String], excluding name: String) -> [String] {
+        names.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .reduce(into: []) { result, alias in
+                if !alias.isEmpty && alias != name && !result.contains(alias) { result.append(alias) }
+            }
     }
 
     /// Deletes the holder and, after confirmation in the UI, all of their documents.
@@ -82,11 +109,14 @@ final class WalletStore {
 
     @discardableResult
     func save(_ draft: DocumentDraft) throws -> WalletDocument {
-        guard let holder = try holder(id: draft.holderID) else { throw StoreError.holderRequired }
+        // A proposed new person is created in the same save, so a failed or discarded draft adds nobody.
+        let newHolder = draft.holderID == nil ? draft.newHolderName.map { Holder(name: $0) } : nil
+        guard let holder = try newHolder ?? holder(id: draft.holderID) else { throw StoreError.holderRequired }
         guard !draft.hasForbiddenField else { throw StoreError.forbiddenField }
         // Any failure (sealing, file write, save) undoes every pending change and new file.
         var written: [UUID] = []
         do {
+            if let newHolder { context.insert(newHolder) }
             let (document, removed) = try apply(draft, holder: holder, written: &written)
             try context.save()
             removeFiles(removed)
@@ -310,7 +340,9 @@ final class WalletStore {
         let wallet = WalletDto(
             schemaVersion: 1,
             people: holders.map {
-                PersonDto(id: $0.id.uuidString, displayName: $0.name, notes: $0.notes.isEmpty ? nil : $0.notes)
+                PersonDto(
+                    id: $0.id.uuidString, displayName: $0.name, notes: $0.notes.isEmpty ? nil : $0.notes,
+                    aliases: $0.aliases)
             },
             documents: dtos)
         return try BackupFile.seal(walletJSON: encodeWallet(wallet: wallet), attachments: files, password: password)
@@ -328,6 +360,7 @@ final class WalletStore {
             for p in wallet.people {
                 guard let id = UUID(uuidString: p.id), try holder(id: id) == nil else { continue }
                 let holder = Holder(id: id, name: p.displayName, notes: p.notes ?? "")
+                holder.aliases = p.aliases
                 context.insert(holder)
                 restoredHolders[id] = holder
             }

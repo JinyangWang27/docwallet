@@ -16,6 +16,58 @@ final class DraftTests: XCTestCase {
         XCTAssertNil(DocumentDraft(type: .birthCertificate, holderID: nil, defaultReminderDays: 30).reminderDays)
     }
 
+    func testScannedNameSelectsMatchingHolder() {
+        let anna = Holder(name: "Anna Maria Eriksson")
+        let other = Holder(name: "Erik Eriksson")
+        let scan = suggestFields(documentType: .passport, ocrText: Fixture.mrz, today: "2026-01-01")
+        let draft = DocumentDraft(type: .passport, holderID: other.id, defaultReminderDays: 30)
+        draft.applyScan(scan, holders: [other, anna])
+        XCTAssertEqual(draft.holderID, anna.id)
+
+        // Several matches keep the current holder.
+        draft.holderID = other.id
+        draft.matchHolder(in: [other, anna, Holder(name: "eriksson, ANNA MARIA")])
+        XCTAssertEqual(draft.holderID, other.id)
+        XCTAssertNil(draft.newHolderName)
+        // Other names count too.
+        let combined = Holder(name: "安娜")
+        combined.aliases = ["Anna Maria Eriksson"]
+        draft.matchHolder(in: [other, combined])
+        XCTAssertEqual(draft.holderID, combined.id)
+        // No match proposes a new person, created only on save.
+        draft.matchHolder(in: [other, Holder(name: "Anna Eriksson")])
+        XCTAssertNil(draft.holderID)
+        XCTAssertEqual(draft.newHolderName, "Anna Maria Eriksson")
+        XCTAssertTrue(draft.canSave)
+        // Correcting a misread name renames the proposed person.
+        draft.set("surname", "ERIKSEN")
+        XCTAssertEqual(draft.newHolderName, "Anna Maria Eriksen")
+        draft.set("surname", "ERIKSSON")
+        // A later match drops the proposal.
+        draft.matchHolder(in: [anna])
+        XCTAssertEqual(draft.holderID, anna.id)
+        XCTAssertNil(draft.newHolderName)
+
+        // A later ambiguous match drops an earlier proposal, so nobody is added.
+        draft.matchHolder(in: [])
+        XCTAssertTrue(draft.proposesNewHolder)
+        draft.matchHolder(in: [anna, Holder(name: "Eriksson Anna Maria")])
+        XCTAssertNil(draft.newHolderName)
+        XCTAssertFalse(draft.canSave, "the user picks the holder")
+        // Repeated words count: "Ali Ali" doesn't match "Ali".
+        let ali = DocumentDraft(type: .passport, holderID: nil, defaultReminderDays: 30)
+        ali.set("given_names", "ALI")
+        ali.set("surname", "ALI")
+        ali.matchHolder(in: [Holder(name: "Ali")])
+        XCTAssertEqual(ali.newHolderName, "Ali Ali")
+
+        // Accepting only non-name suggestions leaves the holder alone, even with names already filled in.
+        draft.holderID = other.id
+        draft.applyScan(scan.filter { $0.key == "expiry_date" }, holders: [anna])
+        XCTAssertEqual(draft.holderID, other.id)
+        XCTAssertNil(draft.newHolderName)
+    }
+
     func testScanSuggestionsStayFlaggedUntilEdited() {
         let draft = DocumentDraft(type: .passport, holderID: UUID(), defaultReminderDays: 30)
         draft.apply(suggestFields(documentType: .passport, ocrText: Fixture.mrz, today: "2026-01-01"))

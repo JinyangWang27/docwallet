@@ -37,7 +37,7 @@ enum AppBootstrap {
                 }
             #endif
             try location.prepare()
-            let schema = Schema(versionedSchema: SchemaV1.self)
+            let schema = Schema(versionedSchema: DocWalletSchema.self)
             let container = try ModelContainer(
                 for: schema, migrationPlan: DocWalletMigrationPlan.self,
                 configurations: ModelConfiguration(schema: schema, url: location.store))
