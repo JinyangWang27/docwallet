@@ -71,23 +71,42 @@ fn push_mrz(m: &MrzResult, push: &mut impl FnMut(&str, String, bool)) {
         c.expiry_date,
     );
     if m.format == crate::mrz::MrzFormat::Td3 {
-        push("personal_number", m.optional_data.clone(), c.document_number);
+        push("personal_number", m.optional_data.clone(), c.personal_number);
     }
     push("mrz", m.raw.clone(), m.valid);
 }
 
 fn find_iban(text: &str) -> Option<String> {
+    // Whole candidates only: an IBAN is either one word or a first group followed by
+    // groups of up to 4 characters. Never trim a failing number into a passing one.
     for line in text.lines() {
-        let compact: String = normalize(FieldKind::Iban, line)
-            .chars()
-            .filter(char::is_ascii_alphanumeric)
+        let upper = line.to_uppercase();
+        let words: Vec<&str> = upper
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|w| !w.is_empty())
             .collect();
-        for start in 0..compact.len() {
-            // Longest first so a trailing digit is not dropped.
-            for end in (start + 15..=compact.len().min(start + 34)).rev() {
-                if iban_valid(&compact[start..end]) {
-                    return Some(compact[start..end].to_string());
-                }
+        for (i, word) in words.iter().enumerate() {
+            let b = word.as_bytes();
+            if b.len() < 4
+                || !b[..2].iter().all(u8::is_ascii_alphabetic)
+                || !b[2..4].iter().all(u8::is_ascii_digit)
+            {
+                continue;
+            }
+            let candidate = if word.len() > 4 {
+                word.to_string()
+            } else {
+                // Only the last group may be shorter than 4, so stop right after it.
+                let mut full = true;
+                let groups = words[i + 1..].iter().take_while(|w| {
+                    let take = full && w.len() <= 4;
+                    full = w.len() == 4;
+                    take
+                });
+                std::iter::once(*word).chain(groups.copied()).collect()
+            };
+            if iban_valid(&candidate) {
+                return Some(candidate);
             }
         }
     }
@@ -150,6 +169,20 @@ mod tests {
         let exp = get("card_expiry").unwrap();
         assert_eq!(exp.value, "07/31");
         assert!(!exp.verified);
+    }
+
+    #[test]
+    fn iban_failing_checksum_is_not_trimmed_into_a_valid_one() {
+        assert_eq!(find_iban("DE893704004405320130001"), None);
+        assert_eq!(find_iban("IBAN DE89 3704 0044 0532 0130 001"), None);
+        assert_eq!(
+            find_iban("IBAN: DE89370400440532013000"),
+            Some("DE89370400440532013000".into())
+        );
+        assert_eq!(
+            find_iban("iban de89 3704 0044 0532 0130 00 bic deutdeff"),
+            Some("DE89370400440532013000".into())
+        );
     }
 
     #[test]

@@ -24,6 +24,8 @@ impl MrzFormat {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MrzChecks {
     pub document_number: bool,
+    /// TD3 personal-number check digit; `true` for formats without one.
+    pub personal_number: bool,
     pub birth_date: bool,
     pub expiry_date: bool,
     pub composite: bool,
@@ -93,22 +95,22 @@ fn text(s: &str) -> String {
 
 fn yymmdd(s: &str, birth: bool, today: Date) -> Option<Date> {
     let yy: i32 = s.get(0..2)?.parse().ok()?;
-    let century = if birth {
-        if yy > today.year % 100 {
-            1900
+    let (month, day) = (s.get(2..4)?.parse().ok()?, s.get(4..6)?.parse().ok()?);
+    let current_century = today.year - today.year.rem_euclid(100);
+    let date = Date::new(current_century + yy, month, day)?;
+    let previous = || Date::new(current_century - 100 + yy, month, day);
+    if birth {
+        // A birth date can't be in the future: compare whole dates, not just the two-digit year.
+        if date > today {
+            previous()
         } else {
-            2000
+            Some(date)
         }
-    } else if 2000 + yy > today.year + 50 {
-        1900
+    } else if date.year > today.year + 50 {
+        previous()
     } else {
-        2000
-    };
-    Date::new(
-        century + yy,
-        s.get(2..4)?.parse().ok()?,
-        s.get(4..6)?.parse().ok()?,
-    )
+        Some(date)
+    }
 }
 
 fn names(s: &str) -> (String, String) {
@@ -132,6 +134,7 @@ fn with_digits(line: &str, ranges: &[std::ops::Range<usize>]) -> String {
 fn parse_lines(format: MrzFormat, lines: &[String], today: Date) -> MrzResult {
     let mut checks = MrzChecks {
         document_number: false,
+        personal_number: true,
         birth_date: false,
         expiry_date: false,
         composite: false,
@@ -141,14 +144,18 @@ fn parse_lines(format: MrzFormat, lines: &[String], today: Date) -> MrzResult {
         MrzFormat::Td3 | MrzFormat::Td2 => {
             let l1 = &lines[0];
             let len = l1.len();
-            let l2 = with_digits(&lines[1], &[13..20, 21..28, len - 1..len]);
+            let mut digit_ranges = vec![9..10, 13..20, 21..28, len - 1..len];
+            if format == MrzFormat::Td3 {
+                digit_ranges.push(42..43);
+            }
+            let l2 = with_digits(&lines[1], &digit_ranges);
             let l2 = l2.as_str();
             checks.document_number = check(&l2[0..9], l2.as_bytes()[9] as char);
             checks.birth_date = check(&l2[13..19], l2.as_bytes()[19] as char);
             checks.expiry_date = check(&l2[21..27], l2.as_bytes()[27] as char);
             let composite_src = if format == MrzFormat::Td3 {
                 // Personal number has its own check digit at 42.
-                checks.document_number &= check(&l2[28..42], l2.as_bytes()[42] as char);
+                checks.personal_number = check(&l2[28..42], l2.as_bytes()[42] as char);
                 format!("{}{}{}", &l2[0..10], &l2[13..20], &l2[21..43])
             } else {
                 format!("{}{}{}", &l2[0..10], &l2[13..20], &l2[21..35])
@@ -167,7 +174,10 @@ fn parse_lines(format: MrzFormat, lines: &[String], today: Date) -> MrzResult {
             optional = text(&l2[28..optional_end]);
         }
         MrzFormat::Td1 => {
-            let l1 = &lines[0];
+            // Index 14 is the document-number check digit (or '<' for long numbers, left unchanged).
+            let mut l1 = lines[0].clone();
+            l1.replace_range(14..15, &repair_digits(&lines[0][14..15]));
+            let l1 = &l1;
             let l2 = with_digits(&lines[1], &[0..7, 8..15, 29..30]);
             let l2 = l2.as_str();
             let mut doc = l1[5..14].to_string();
@@ -203,7 +213,11 @@ fn parse_lines(format: MrzFormat, lines: &[String], today: Date) -> MrzResult {
         }
     }
     let (surname, given_names) = names(&name_field);
-    let valid = checks.document_number && checks.birth_date && checks.expiry_date && checks.composite;
+    let valid = checks.document_number
+        && checks.personal_number
+        && checks.birth_date
+        && checks.expiry_date
+        && checks.composite;
     MrzResult {
         format,
         document_code: code,
@@ -378,6 +392,39 @@ mod tests {
         assert_eq!(r.format, MrzFormat::Td2);
         assert!(r.valid, "{:?}", r.checks);
         assert_eq!(r.optional_data, "ABCDEFG");
+    }
+
+    #[test]
+    fn birth_century_uses_the_full_date() {
+        let today = Date::new(2026, 6, 15).unwrap();
+        assert_eq!(yymmdd("261231", true, today), Date::new(1926, 12, 31));
+        assert_eq!(yymmdd("260101", true, today), Date::new(2026, 1, 1));
+        assert_eq!(yymmdd("740812", true, today), Date::new(1974, 8, 12));
+        assert_eq!(yymmdd("300101", false, today), Date::new(2030, 1, 1));
+    }
+
+    #[test]
+    fn personal_number_check_is_separate() {
+        // Corrupt only the personal number: the document number stays verified.
+        let bad = TD3.replace("ZE184226B", "ZE184226C");
+        let r = parse_mrz(&bad, today()).unwrap();
+        assert!(r.checks.document_number);
+        assert!(!r.checks.personal_number);
+        assert!(!r.valid);
+    }
+
+    #[test]
+    fn repairs_ocr_letters_in_every_check_digit() {
+        // '6' at index 9 read as 'G', '1' at index 42 read as 'I'.
+        let mut l2: Vec<char> = TD3.lines().nth(1).unwrap().chars().collect();
+        l2[9] = 'G';
+        l2[42] = 'I';
+        let ocr = format!(
+            "{}\n{}",
+            TD3.lines().next().unwrap(),
+            l2.iter().collect::<String>()
+        );
+        assert!(parse_mrz(&ocr, today()).unwrap().valid);
     }
 
     #[test]

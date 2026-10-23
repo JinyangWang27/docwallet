@@ -117,6 +117,7 @@ pub enum MrzFormat {
 #[uniffi::remote(Record)]
 pub struct MrzChecks {
     pub document_number: bool,
+    pub personal_number: bool,
     pub birth_date: bool,
     pub expiry_date: bool,
     pub composite: bool,
