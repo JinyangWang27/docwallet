@@ -918,6 +918,16 @@
         }
       }
     },
+    "Different Cards Found": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发现了不同的证件"
+          }
+        }
+      }
+    },
     "Discard Changes": {
       "localizations": {
         "zh-Hans": {
@@ -2655,6 +2665,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "此数据的加密密钥缺失，无法解密。"
+          }
+        }
+      }
+    },
+    "These attachments contain more than one card. Remove the ones that don't belong to this document, then try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些附件包含不止一张证件。请移除不属于此证件的附件，然后重试。"
           }
         }
       }

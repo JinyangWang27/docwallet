@@ -52,6 +52,7 @@ struct SuggestionResult: Identifiable {
     let id = UUID()
     let suggestions: [FieldSuggestion]
     let foundText: Bool
+    var differentCards = false
 }
 
 struct DocumentEditorView: View {
@@ -267,10 +268,12 @@ struct DocumentEditorView: View {
         recognizing = true
         let attachments = draft.attachments.filter { $0.newData != nil }
         Task {
-            let text = await OCRService.recognizeText(in: attachments)
-            let suggestions = suggestFields(documentType: draft.type, ocrText: text, today: ISODay.today)
+            let texts = await OCRService.recognizeText(in: attachments)
+            let text = texts.joined(separator: "\n")
+            let differentCards = OCRService.containsDifferentCards(texts, today: ISODay.today)
+            let suggestions = differentCards ? [] : suggestFields(documentType: draft.type, ocrText: text, today: ISODay.today)
             recognizing = false
-            suggestionResult = SuggestionResult(suggestions: suggestions, foundText: !text.isEmpty)
+            suggestionResult = SuggestionResult(suggestions: suggestions, foundText: !text.isEmpty, differentCards: differentCards)
         }
     }
 
@@ -428,7 +431,13 @@ struct SuggestionsView: View {
     var body: some View {
         NavigationStack {
             List {
-                if result.suggestions.isEmpty {
+                if result.differentCards {
+                    ContentUnavailableView {
+                        Label("Different Cards Found", systemImage: "rectangle.on.rectangle.slash")
+                    } description: {
+                        Text("These attachments contain more than one card. Remove the ones that don't belong to this document, then try again.")
+                    }
+                } else if result.suggestions.isEmpty {
                     ContentUnavailableView {
                         Label("No Details Recognised", systemImage: "text.viewfinder")
                     } description: {

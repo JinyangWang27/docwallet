@@ -47,10 +47,19 @@ enum ImageProcessing {
 enum OCRService {
     static let maxPDFPages = 4
 
-    static func recognizeText(in attachments: [DraftAttachment]) async -> String {
+    /// One text per attachment, so cards from different attachments can be told apart.
+    static func recognizeText(in attachments: [DraftAttachment]) async -> [String] {
         await Task.detached(priority: .userInitiated) {
-            attachments.flatMap(images(from:)).map(recognize).joined(separator: "\n")
+            attachments.map { images(from: $0).map(recognize).joined(separator: "\n") }
         }.value
+    }
+
+    /// True when attachments hold verified MRZs of different cards, so suggestions would mix them up.
+    static func containsDifferentCards(_ texts: [String], today: IsoDate) -> Bool {
+        let cards = texts.compactMap { parseMrz(text: $0, today: today) }
+            .filter(\.valid)
+            .map { "\($0.issuingCountry) \($0.documentNumber)" }
+        return Set(cards).count > 1
     }
 
     private static func images(from attachment: DraftAttachment) -> [CGImage] {
@@ -80,9 +89,27 @@ enum OCRService {
         } catch {
             return ""
         }
-        return (request.results ?? [])
-            .sorted { $0.boundingBox.midY > $1.boundingBox.midY }
-            .compactMap { $0.topCandidates(1).first?.string }
+        return joinRows((request.results ?? []).compactMap { o in
+            o.topCandidates(1).first.map { ($0.string, o.boundingBox) }
+        })
+    }
+
+    /// Vision splits long runs of MRZ fillers into separate pieces, and returns small labels apart from the
+    /// larger value beside them, so pieces on the same row (Vision coordinates: origin bottom-left) are
+    /// rejoined left to right, rows top to bottom. Same row: they overlap by at least half the smaller height.
+    static func joinRows(_ pieces: [(text: String, box: CGRect)]) -> String {
+        var rows: [[(text: String, box: CGRect)]] = []
+        for piece in pieces.sorted(by: { $0.box.midY > $1.box.midY }) {
+            if let first = rows.last?.first,
+               min(first.box.maxY, piece.box.maxY) - max(first.box.minY, piece.box.minY)
+                   >= min(first.box.height, piece.box.height) / 2 {
+                rows[rows.count - 1].append(piece)
+            } else {
+                rows.append([piece])
+            }
+        }
+        return rows
+            .map { $0.sorted { $0.box.minX < $1.box.minX }.map(\.text).joined(separator: " ") }
             .joined(separator: "\n")
     }
 }
