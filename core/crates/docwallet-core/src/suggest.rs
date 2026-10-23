@@ -33,6 +33,8 @@ pub fn suggest_fields(document_type: DocumentType, ocr_text: &str, today: Date) 
             push_mrz(&m, &mut push);
         }
     }
+    // After the MRZ, so checked values win; fills only what the MRZ lacks (or everything without one).
+    push_labelled(ocr_text, &mut push);
     if has("iban") {
         if let Some(iban) = find_iban(ocr_text) {
             push("iban", iban, true);
@@ -74,6 +76,106 @@ fn push_mrz(m: &MrzResult, push: &mut impl FnMut(&str, String, bool)) {
         push("personal_number", m.optional_data.clone(), c.personal_number);
     }
     push("mrz", m.raw.clone(), m.valid);
+}
+
+/// Lowercase labels per field, for documents (or fields) without an MRZ.
+const LABELS: [(&str, &[&str]); 4] = [
+    ("date_of_birth", &["date of birth", "birth date", "geboortedatum"]),
+    ("issue_date", &["issue date", "issuing date", "date of issue"]),
+    (
+        "expiry_date",
+        &["expiry date", "date of expiry", "card expiry", "valid until"],
+    ),
+    (
+        "document_number",
+        &["license no", "licence no", "license number", "licence number"],
+    ),
+];
+
+/// Values printed after a label on the same line, or on a label-free line below ("Expiry Date 15-10-2027").
+/// Never verified: nothing checks them.
+fn push_labelled(text: &str, push: &mut impl FnMut(&str, String, bool)) {
+    let lines: Vec<String> = text.lines().map(str::to_lowercase).collect();
+    // Where each known label starts, with its field.
+    let labels_in = |line: &str| -> Vec<(&str, usize)> {
+        LABELS
+            .iter()
+            .flat_map(|(key, labels)| labels.iter().map(move |l| (*key, l)))
+            .flat_map(|(key, l)| line.match_indices(l).map(move |(p, _)| (key, p)))
+            .collect()
+    };
+    for (key, labels) in LABELS {
+        let find = |s: &str| {
+            if key == "document_number" {
+                find_labelled_number(s)
+            } else {
+                find_date(s)
+            }
+        };
+        let value = lines.iter().enumerate().find_map(|(i, line)| {
+            let end = labels
+                .iter()
+                .filter_map(|l| line.find(l).map(|p| p + l.len()))
+                .min()?;
+            // Labels of other fields bound the value ("Geboortedatum/Date of Birth" is one field).
+            let others: Vec<usize> = labels_in(line)
+                .into_iter()
+                .filter(|&(k, _)| k != key)
+                .map(|(_, p)| p)
+                .collect();
+            let stop = others
+                .iter()
+                .copied()
+                .filter(|&p| p >= end)
+                .min()
+                .unwrap_or(line.len());
+            // The line below is this field's value only if neither line names another field.
+            find(&line[end..stop]).or_else(|| {
+                lines
+                    .get(i + 1)
+                    .filter(|next| others.is_empty() && labels_in(next).is_empty())
+                    .and_then(|next| find(next))
+            })
+        });
+        if let Some(value) = value {
+            push(key, value, false);
+        }
+    }
+}
+
+/// First `D[D] sep M[M] sep YYYY` date (sep: - . / or space), as ISO. Day first unless the
+/// second number can only be a day (e.g. US 10/15/2027). Impossible dates are skipped.
+fn find_date(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let digits = |i: usize| {
+        b.get(i..)
+            .map_or(0, |r| r.iter().take_while(|c| c.is_ascii_digit()).count())
+    };
+    let sep = |i: usize| b.get(i).is_some_and(|c| b"-./ ".contains(c));
+    let starts = (0..b.len()).filter(|&i| b[i].is_ascii_digit() && (i == 0 || !b[i - 1].is_ascii_digit()));
+    starts.into_iter().find_map(|i| {
+        let (n1, j) = (digits(i), i + digits(i));
+        let (n2, k) = (digits(j + 1), j + 1 + digits(j + 1));
+        if !(1..=2).contains(&n1) || !sep(j) || !(1..=2).contains(&n2) || !sep(k) || digits(k + 1) != 4 {
+            return None;
+        }
+        let (a, m): (u8, u8) = (s[i..j].parse().ok()?, s[j + 1..k].parse().ok()?);
+        let year: i32 = s[k + 1..k + 5].parse().ok()?;
+        let (day, month) = if m > 12 { (m, a) } else { (a, m) };
+        Date::new(year, month, day).map(|d| d.to_string())
+    })
+}
+
+/// First word with at least 5 letters/digits including a digit, e.g. "1234567" in "No. 1234567".
+fn find_labelled_number(s: &str) -> Option<String> {
+    s.split_whitespace()
+        .map(|w| w.trim_matches(|c: char| !c.is_ascii_alphanumeric()))
+        .find(|w| {
+            w.len() >= 5
+                && w.chars().all(|c| c.is_ascii_alphanumeric())
+                && w.chars().any(|c| c.is_ascii_digit())
+        })
+        .map(str::to_uppercase)
 }
 
 fn find_iban(text: &str) -> Option<String> {
@@ -212,6 +314,91 @@ mod tests {
             find_card_number("Card 4111-1111-1111-1111 exp"),
             Some("4111111111111111".into())
         );
+    }
+
+    #[test]
+    fn labelled_values_without_mrz() {
+        // Layout of a UAE driving licence front (synthetic values).
+        let ocr = "Driving License\nLicense No. 1234567\nName SAM SAMPLE\nDate of Birth 01-02-1990 xx\nIssue Date 16-10-2025\nzz Expiry Date 15-10-2027 yy\nPlace of Issue Abu Dhabi";
+        let s = suggest_fields(DocumentType::DrivingLicence, ocr, today());
+        let get = |k: &str| s.iter().find(|x| x.key == k).cloned().unwrap();
+        assert_eq!(get("document_number").value, "1234567");
+        assert_eq!(get("date_of_birth").value, "1990-02-01");
+        assert_eq!(get("issue_date").value, "2025-10-16");
+        assert_eq!(get("expiry_date").value, "2027-10-15");
+        assert!(
+            s.iter().all(|x| !x.verified),
+            "labelled values have no check digits"
+        );
+    }
+
+    #[test]
+    fn labelled_value_on_the_next_line_and_month_first_dates() {
+        // Dutch permit front: labels in one row, values in the row below.
+        let ocr = "GESLACHT/SEX NAT./NAT. GEBOORTEDATUM/DATE OF BIRTH\nM/M UTO 27 05 1993\nVERV. VOOR/CARD EXPIRY\n23 11 2028";
+        let s = suggest_fields(DocumentType::ResidencePermit, ocr, today());
+        let get = |k: &str| s.iter().find(|x| x.key == k).map(|x| x.value.clone());
+        assert_eq!(get("date_of_birth").as_deref(), Some("1993-05-27"));
+        assert_eq!(get("expiry_date").as_deref(), Some("2028-11-23"));
+        // A second number above 12 can only be the day.
+        let us = suggest_fields(DocumentType::DrivingLicence, "Expiry Date 10/15/2027", today());
+        assert_eq!(us[0].value, "2027-10-15");
+        // Impossible dates are never suggested.
+        assert!(suggest_fields(DocumentType::DrivingLicence, "Expiry Date 31-02-2027", today()).is_empty());
+    }
+
+    #[test]
+    fn labelled_values_stop_at_another_label() {
+        // Unreadable value: neither the next line's nor the same line's other field is taken.
+        let s = suggest_fields(
+            DocumentType::DrivingLicence,
+            "Date of Birth unreadable\nIssue Date 16-10-2025",
+            today(),
+        );
+        assert_eq!(
+            s.iter().map(|x| x.key.as_str()).collect::<Vec<_>>(),
+            ["issue_date"]
+        );
+        let s = suggest_fields(
+            DocumentType::DrivingLicence,
+            "Date of Birth ?? Expiry Date 15-10-2027",
+            today(),
+        );
+        assert_eq!(
+            s.iter().map(|x| x.key.as_str()).collect::<Vec<_>>(),
+            ["expiry_date"]
+        );
+    }
+
+    #[test]
+    fn several_labels_in_a_row_never_share_the_next_line() {
+        let s = suggest_fields(
+            DocumentType::DrivingLicence,
+            "Date of Birth   Expiry Date\n01-02-1990   15-10-2027",
+            today(),
+        );
+        assert!(s.is_empty(), "ambiguous columns: {s:?}");
+    }
+
+    #[test]
+    fn labels_in_two_languages_for_one_field() {
+        let s = suggest_fields(
+            DocumentType::ResidencePermit,
+            "GEBOORTEDATUM/DATE OF BIRTH 27 05 1993",
+            today(),
+        );
+        assert_eq!(s[0].key, "date_of_birth");
+        assert_eq!(s[0].value, "1993-05-27");
+    }
+
+    #[test]
+    fn mrz_values_win_over_labels() {
+        let ocr = "Date of Birth 01/01/1980\nIssuing Date 02/03/2020\nI<UTOD231458907<<<<<<<<<<<<<<<\n7408122F1204159UTO<<<<<<<<<<<6\nERIKSSON<<ANNA<MARIA<<<<<<<<<<";
+        let s = suggest_fields(DocumentType::NationalId, ocr, today());
+        let get = |k: &str| s.iter().find(|x| x.key == k).cloned().unwrap();
+        assert_eq!(get("date_of_birth").value, "1974-08-12");
+        assert!(get("date_of_birth").verified);
+        assert_eq!(get("issue_date").value, "2020-03-02", "fills what the MRZ lacks");
     }
 
     #[test]

@@ -252,10 +252,44 @@ fn clean_line(line: &str) -> String {
 /// Returns the candidate with the most passing check digits; callers must still
 /// show the result to the user for confirmation unless `valid` is true.
 pub fn parse_mrz(text: &str, today: Date) -> Option<MrzResult> {
-    let lines: Vec<String> = text.lines().map(clean_line).filter(|l| l.len() >= 26).collect();
-    let score = |r: &MrzResult| {
-        let c = &r.checks;
-        [
+    let all: Vec<String> = text.lines().map(clean_line).filter(|l| !l.is_empty()).collect();
+    // Full-length lines form the windows; shorter lines are OCR noise, except a TD1 name line (below).
+    let full: Vec<usize> = (0..all.len()).filter(|&i| all[i].len() >= 26).collect();
+    let mut candidates: Vec<(MrzFormat, Vec<&str>)> = Vec::new();
+    for format in [MrzFormat::Td3, MrzFormat::Td2, MrzFormat::Td1] {
+        for window in full.windows(format.shape().0) {
+            candidates.push((format, window.iter().map(|&i| all[i].as_str()).collect()));
+        }
+    }
+    // OCR often drops many fillers from a TD1 name line (the last line, without check digits): take the
+    // longest name-like short line (letters and "<<") among the few right after line 2.
+    for pair in full.windows(2) {
+        let name = all[pair[1] + 1..]
+            .iter()
+            .take_while(|l| l.len() < 26)
+            .take(3)
+            .filter(|l| l.contains("<<") && l.chars().any(|c| c.is_ascii_alphabetic()))
+            .max_by_key(|l| l.len());
+        if let Some(name) = name {
+            candidates.push((MrzFormat::Td1, vec![&all[pair[0]], &all[pair[1]], name]));
+        }
+    }
+    let mut best: Option<((usize, bool), MrzResult)> = None;
+    for (format, lines) in candidates {
+        let width = format.shape().1;
+        let name_line = if format == MrzFormat::Td1 { 2 } else { 0 };
+        // OCR frequently drops trailing fillers; tolerate a few missing characters (any number on a
+        // TD1 name line found above). A fully populated line may have no fillers, but every MRZ has some.
+        let shape_ok = lines.iter().enumerate().all(|(i, l)| {
+            l.len() <= width && (l.len() + 4 >= width || (format == MrzFormat::Td1 && i == name_line))
+        });
+        if !shape_ok || !lines.iter().any(|l| l.contains('<')) {
+            continue;
+        }
+        let padded: Vec<String> = lines.iter().map(|l| format!("{l:<<width$}")).collect();
+        let result = parse_lines(format, &padded, today);
+        let c = &result.checks;
+        let passed = [
             c.document_number,
             c.personal_number,
             c.birth_date,
@@ -264,27 +298,14 @@ pub fn parse_mrz(text: &str, today: Date) -> Option<MrzResult> {
         ]
         .iter()
         .filter(|b| **b)
-        .count()
-    };
-    let mut best: Option<MrzResult> = None;
-    for format in [MrzFormat::Td3, MrzFormat::Td2, MrzFormat::Td1] {
-        let (count, width) = format.shape();
-        for window in lines.windows(count) {
-            // OCR frequently drops trailing fillers; tolerate a few missing characters.
-            // A fully populated line may have no fillers, but every MRZ has some in its window.
-            if window.iter().any(|l| l.len() > width || l.len() + 4 < width)
-                || !window.iter().any(|l| l.contains('<'))
-            {
-                continue;
-            }
-            let padded: Vec<String> = window.iter().map(|l| format!("{l:<<width$}")).collect();
-            let result = parse_lines(format, &padded, today);
-            if best.as_ref().is_none_or(|b| score(&result) > score(b)) {
-                best = Some(result);
-            }
+        .count();
+        // Most passing check digits, then a name line with its "<<" separator; the first wins ties.
+        let score = (passed, lines[name_line].contains("<<"));
+        if best.as_ref().is_none_or(|(b, _)| score > *b) {
+            best = Some((score, result));
         }
     }
-    best
+    best.map(|(_, r)| r)
 }
 
 #[cfg(test)]
@@ -358,6 +379,38 @@ mod tests {
         )
         .unwrap();
         assert!(r.valid);
+    }
+
+    #[test]
+    fn td1_short_fragment_never_replaces_the_name_line() {
+        let (l12, l3) = TD1.rsplit_once('\n').unwrap();
+        let r = parse_mrz(&format!("{l12}\nMARIA<<\n{l3}"), today()).unwrap();
+        assert_eq!(r.surname, "ERIKSSON");
+        // Short name line followed by noise: the longest name candidate wins.
+        let r = parse_mrz(&format!("{l12}\nERIKSSON<<ANNA<MARIA<\nA<<"), today()).unwrap();
+        assert_eq!(r.given_names, "ANNA MARIA");
+    }
+
+    #[test]
+    fn td1_with_split_line_and_short_name_line() {
+        // Shape of a real ID-card scan: Vision splits filler runs into pieces and drops some
+        // fillers, so line 2 has a gap and the name line is far shorter than 30.
+        let ocr = "If found, return to the issuing authority\nI<UTOD231458907<<<<<<<<<<<<<<<\n7408122F1204159UTO<<<< <<<<<<<6\nERIKSSON<<ANNA<MARIA< <";
+        let r = parse_mrz(ocr, today()).unwrap();
+        assert_eq!(r.format, MrzFormat::Td1);
+        assert!(r.valid, "{:?}", r.checks);
+        assert_eq!(r.surname, "ERIKSSON");
+        assert_eq!(r.given_names, "ANNA MARIA");
+    }
+
+    #[test]
+    fn short_noise_between_mrz_lines_is_ignored() {
+        let (l1, l2) = TD3.split_once('\n').unwrap();
+        for noise in ["1", "<<", "<< <", "MARIA<<"] {
+            let r = parse_mrz(&format!("{l1}\n{noise}\n{l2}"), today()).unwrap();
+            assert!(r.valid, "{noise:?}: {:?}", r.checks);
+            assert_eq!(r.surname, "ERIKSSON", "{noise:?} must not become the name line");
+        }
     }
 
     #[test]
