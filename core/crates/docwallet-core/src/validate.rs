@@ -252,6 +252,8 @@ pub fn iban_valid(iban: &str) -> bool {
         || !iban[..2].chars().all(|c| c.is_ascii_uppercase())
         || iban_length(&iban[..2]).is_some_and(|n| n != iban.len())
         || !iban[2..4].chars().all(|c| c.is_ascii_digit())
+        // Check digits 00, 01 and 99 can satisfy mod-97 but are never issued.
+        || !(2..=98).contains(&iban[2..4].parse::<u8>().unwrap_or(0))
     {
         return false;
     }
@@ -375,6 +377,10 @@ mod tests {
         );
         assert_eq!(validate(K::Iban, "AT611904300234573201"), None);
         assert!(!iban_valid("DE8937040044053201300"), "wrong length for DE");
+        assert!(
+            !iban_valid("DE00000000000000000066"),
+            "check digits 00 are never valid"
+        );
         assert_eq!(
             validate(K::Date, "2030-02-30"),
             Some(ValidationIssue::InvalidDate)

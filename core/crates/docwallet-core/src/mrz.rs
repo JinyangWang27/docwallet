@@ -255,10 +255,16 @@ pub fn parse_mrz(text: &str, today: Date) -> Option<MrzResult> {
     let lines: Vec<String> = text.lines().map(clean_line).filter(|l| l.len() >= 26).collect();
     let score = |r: &MrzResult| {
         let c = &r.checks;
-        [c.document_number, c.birth_date, c.expiry_date, c.composite]
-            .iter()
-            .filter(|b| **b)
-            .count()
+        [
+            c.document_number,
+            c.personal_number,
+            c.birth_date,
+            c.expiry_date,
+            c.composite,
+        ]
+        .iter()
+        .filter(|b| **b)
+        .count()
     };
     let mut best: Option<MrzResult> = None;
     for format in [MrzFormat::Td3, MrzFormat::Td2, MrzFormat::Td1] {
@@ -450,6 +456,21 @@ mod tests {
         let r = parse_mrz(&format!("{empty}\n{doc}{}{composite}", "<".repeat(15)), today()).unwrap();
         assert!(r.checks.personal_number);
         assert!(r.valid, "{:?}", r.checks);
+    }
+
+    #[test]
+    fn prefers_fully_valid_candidate() {
+        // Same composite, but the personal-number check fails; it comes first in the text.
+        let bad = TD3.replace("ZE184226B<<<<<10", "YE184226B<<<<<80");
+        let alone = parse_mrz(&bad, today()).unwrap();
+        assert!(
+            alone.checks.composite && !alone.checks.personal_number,
+            "{:?}",
+            alone.checks
+        );
+        let r = parse_mrz(&format!("{bad}\n{TD3}"), today()).unwrap();
+        assert!(r.valid, "{:?}", r.checks);
+        assert_eq!(r.optional_data, "ZE184226B");
     }
 
     #[test]
