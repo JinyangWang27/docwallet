@@ -4,7 +4,7 @@
 use crate::date::Date;
 use crate::mrz::{parse_mrz, MrzResult};
 use crate::template::{template, DocumentType, FieldKind};
-use crate::validate::{iban_valid, luhn_valid, normalize};
+use crate::validate::{iban_length, iban_valid, luhn_valid, normalize};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,8 +95,19 @@ fn find_iban(text: &str) -> Option<String> {
             }
             let candidate = if word.len() > 4 {
                 word.to_string()
+            } else if let Some(expected) = iban_length(&word[..2]) {
+                // Known country: take whole groups up to the registry length. A group that would
+                // overshoot means the number is wrong, and it is never trimmed.
+                let mut candidate = String::new();
+                for w in std::iter::once(word).chain(&words[i + 1..]) {
+                    if candidate.len() >= expected || w.len() > 4 {
+                        break;
+                    }
+                    candidate.push_str(w);
+                }
+                candidate
             } else {
-                // Only the last group may be shorter than 4, so stop right after it.
+                // Unknown country: only the last group may be shorter than 4, so stop after it.
                 let mut full = true;
                 let groups = words[i + 1..].iter().take_while(|w| {
                     let take = full && w.len() <= 4;
@@ -178,6 +189,15 @@ mod tests {
         assert_eq!(
             find_iban("IBAN: DE89370400440532013000"),
             Some("DE89370400440532013000".into())
+        );
+        assert_eq!(
+            find_iban("IBAN AT61 1904 3002 3457 3201 BIC BKAUATWW"),
+            Some("AT611904300234573201".into())
+        );
+        assert_eq!(
+            find_iban("IBAN AT61 1904 3002 3457 32 011 BIC"),
+            None,
+            "overshooting a group is not trimmed"
         );
         assert_eq!(
             find_iban("iban de89 3704 0044 0532 0130 00 bic deutdeff"),

@@ -68,10 +68,14 @@ pub fn check_digit(s: &str) -> Option<u32> {
         .map(|sum| sum % 10)
 }
 
+/// Mandatory check digits must be real digits: a '<' here means OCR lost the digit.
 fn check(field: &str, digit: char) -> bool {
-    // An all-filler optional field may carry '<' as its check digit.
-    let expected = if digit == '<' { Some(0) } else { digit.to_digit(10) };
-    expected.is_some() && check_digit(field) == expected
+    digit.is_ascii_digit() && check_digit(field) == digit.to_digit(10)
+}
+
+/// The TD3 personal-number check digit may be '<' when the personal number is empty.
+fn check_optional(field: &str, digit: char) -> bool {
+    (digit == '<' && field.chars().all(|c| c == '<')) || check(field, digit)
 }
 
 /// OCR often confuses letters and digits; only applied where the spec requires digits.
@@ -155,7 +159,7 @@ fn parse_lines(format: MrzFormat, lines: &[String], today: Date) -> MrzResult {
             checks.expiry_date = check(&l2[21..27], l2.as_bytes()[27] as char);
             let composite_src = if format == MrzFormat::Td3 {
                 // Personal number has its own check digit at 42.
-                checks.personal_number = check(&l2[28..42], l2.as_bytes()[42] as char);
+                checks.personal_number = check_optional(&l2[28..42], l2.as_bytes()[42] as char);
                 format!("{}{}{}", &l2[0..10], &l2[13..20], &l2[21..43])
             } else {
                 format!("{}{}{}", &l2[0..10], &l2[13..20], &l2[21..35])
@@ -425,6 +429,27 @@ mod tests {
             l2.iter().collect::<String>()
         );
         assert!(parse_mrz(&ocr, today()).unwrap().valid);
+    }
+
+    #[test]
+    fn dropped_mandatory_check_digit_is_not_valid() {
+        // OCR lost the final composite digit; padding fills it with '<'.
+        let r = parse_mrz(TD3.trim_end_matches('0'), today()).unwrap();
+        assert!(!r.checks.composite);
+        assert!(!r.valid);
+        // An empty personal number with a '<' check digit is fine.
+        let empty = "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<";
+        let doc = "L898902C36UTO7408122F1204159";
+        let composite = check_digit(&format!(
+            "{}{}{}",
+            &doc[0..10],
+            &doc[13..20],
+            &format!("{}{}", &doc[21..28], "<".repeat(15))
+        ))
+        .unwrap();
+        let r = parse_mrz(&format!("{empty}\n{doc}{}{composite}", "<".repeat(15)), today()).unwrap();
+        assert!(r.checks.personal_number);
+        assert!(r.valid, "{:?}", r.checks);
     }
 
     #[test]
