@@ -51,6 +51,10 @@ final class DocumentDraft: Identifiable {
             .joined(separator: " ")
             .trimmingCharacters(in: .whitespaces)
     }
+    /// True once a scan filled in the name fields; the name can then be remembered for the chosen person.
+    private(set) var hasScannedName = false
+    /// The user's answer to "remember this name for <person>"; only used while `nameToRemember` offers one.
+    var remembersScannedName = true
     var title: String
     var fields: [DraftField]
     var attachments: [DraftAttachment]
@@ -115,20 +119,37 @@ final class DocumentDraft: Identifiable {
     /// Applies scan suggestions; when they include a name, picks the holder for it (see `matchHolder`).
     func applyScan(_ suggestions: [FieldSuggestion], holders: [Holder]) {
         apply(suggestions)
-        if suggestions.contains(where: { ["surname", "given_names"].contains($0.key) }) { matchHolder(in: holders) }
+        if suggestions.contains(where: { ["surname", "given_names"].contains($0.key) }) {
+            hasScannedName = true
+            matchHolder(in: holders)
+        }
     }
+
+    /// The scanned name when it isn't one `holder` is known by yet (e.g. a passport in Latin letters for a
+    /// person saved under a nickname or in another script). Saving can add it to the person's other names, so
+    /// the next scan finds them.
+    func nameToRemember(for holder: Holder?) -> String? {
+        guard hasScannedName, let holder else { return nil }
+        let scanned = Self.nameWords(scannedName)
+        guard !scanned.isEmpty, !Self.names(of: holder).contains(where: { Self.nameWords($0) == scanned }) else { return nil }
+        return scannedName.capitalized
+    }
+
+    private static func names(of holder: Holder) -> [String] { [holder.name] + holder.aliases }
 
     /// Selects the one holder whose name, or one of their other names, has the same words as the given names
     /// and surname (any order, ignoring case and accents). Several matches keep the current holder (or none). No match
-    /// proposes a new person "Given Surname", added only when the document is saved.
+    /// proposes a new person "Given Surname" for a new document, added only when it is saved. A document that
+    /// already belongs to someone stays with them: a rescan must never move it.
     func matchHolder(in holders: [Holder]) {
         let scanned = Self.nameWords(scannedName)
         guard !scanned.isEmpty else { return }
-        let matches = holders.filter { ([$0.name] + $0.aliases).contains { Self.nameWords($0) == scanned } }
+        let matches = holders.filter { Self.names(of: $0).contains { Self.nameWords($0) == scanned } }
         if matches.count == 1 {
             holderID = matches[0].id
             proposesNewHolder = false
         } else if matches.isEmpty {
+            guard existingID == nil else { return }
             holderID = nil
             proposesNewHolder = true
         } else {

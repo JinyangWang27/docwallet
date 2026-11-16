@@ -9,7 +9,10 @@ import SwiftUI
 extension DocumentType: @retroactive Identifiable {
     public var id: String { rawValue }
 
-    static var all: [DocumentType] { documentTypes() }
+    /// Fetched from the core once: these are read for every row on every render.
+    static let all: [DocumentType] = documentTypes()
+    private static let templates = Dictionary(uniqueKeysWithValues: all.map { ($0, documentTemplate(documentType: $0)) })
+    private static let byRawValue = Dictionary(uniqueKeysWithValues: all.map { ($0.rawValue, $0) })
 
     var rawValue: String {
         switch self {
@@ -27,11 +30,11 @@ extension DocumentType: @retroactive Identifiable {
     }
 
     init?(rawValue: String) {
-        guard let match = DocumentType.all.first(where: { $0.rawValue == rawValue }) else { return nil }
+        guard let match = DocumentType.byRawValue[rawValue] else { return nil }
         self = match
     }
 
-    var template: DocumentTemplate { documentTemplate(documentType: self) }
+    var template: DocumentTemplate { DocumentType.templates[self] ?? documentTemplate(documentType: self) }
 
     var localizedName: String {
         switch self {
@@ -163,10 +166,16 @@ enum ISODay {
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 
+    /// Strict: only a real `YYYY-MM-DD` day. `Calendar` alone would roll "2030-02-31" over to March and
+    /// accept a half-typed "2030-12-2", so the result must print back as the same string.
     static func date(from iso: String) -> Date? {
-        let parts = iso.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3 else { return nil }
-        return calendar.date(from: DateComponents(timeZone: .current, year: parts[0], month: parts[1], day: parts[2]))
+        let parts = iso.split(separator: "-", omittingEmptySubsequences: false).compactMap { Int($0) }
+        guard iso.utf8.count == 10, parts.count == 3,
+            let date = calendar.date(
+                from: DateComponents(timeZone: .current, year: parts[0], month: parts[1], day: parts[2])),
+            string(from: date) == iso
+        else { return nil }
+        return date
     }
 
     static var today: String { string(from: .now) }

@@ -38,6 +38,7 @@ enum WalletSort: String, CaseIterable, Identifiable {
 }
 
 struct WalletView: View {
+    @Environment(WalletStore.self) private var store
     @Query(sort: \WalletDocument.createdAt, order: .reverse) private var documents: [WalletDocument]
     @Query(sort: \Holder.createdAt) private var holders: [Holder]
     @State private var search = ""
@@ -48,6 +49,8 @@ struct WalletView: View {
     @State private var showingAdd = false
     @State private var showingHolders = false
     @State private var showingSettings = false
+    @State private var showingTripCheck = false
+    @AppStorage(AppSettings.lastBackupKey) private var lastBackup = 0.0
 
     private var isFiltering: Bool {
         !search.isEmpty || holderFilter != nil || categoryFilter != nil || statusFilter != .all
@@ -80,6 +83,17 @@ struct WalletView: View {
         documents.filter { $0.expiryStatus.needsAttention }.sorted { ($0.expiryDate ?? "") < ($1.expiryDate ?? "") }
     }
 
+    /// This phone holds the only copy until a backup exists, so say when one is missing or has fallen behind.
+    private var backupHint: String? {
+        guard lastBackup > 0 else {
+            return documents.count >= 3 ? String(localized: "This phone holds the only copy of your documents.") : nil
+        }
+        let last = Date(timeIntervalSince1970: lastBackup)
+        let changed = (try? store.documentsChanged(since: last)) ?? 0
+        guard changed > 0, last < Date.now.addingTimeInterval(-14 * 86_400) else { return nil }
+        return String(localized: "\(changed) documents changed since your last backup.")
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -109,6 +123,7 @@ struct WalletView: View {
             .sheet(isPresented: $showingAdd) { AddDocumentView(preferredHolderID: holderFilter) }
             .sheet(isPresented: $showingHolders) { HoldersView() }
             .sheet(isPresented: $showingSettings) { SettingsView() }
+            .sheet(isPresented: $showingTripCheck) { TripCheckView() }
         }
     }
 
@@ -117,6 +132,7 @@ struct WalletView: View {
         ToolbarItem(placement: .topBarLeading) {
             Menu {
                 Button { showingHolders = true } label: { Label("People", systemImage: "person.2") }
+                Button { showingTripCheck = true } label: { Label("Trip Check", systemImage: "airplane.departure") }
                 Button { showingSettings = true } label: { Label("Settings", systemImage: "gear") }
             } label: {
                 Label("More", systemImage: "ellipsis.circle")
@@ -194,6 +210,20 @@ struct WalletView: View {
 
     @ViewBuilder
     private var overviewSections: some View {
+        if let backupHint {
+            Section {
+                Button { showingSettings = true } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Back Up Your Wallet").font(.headline).foregroundStyle(.primary)
+                            Text(backupHint).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: "externaldrive.badge.exclamationmark").foregroundStyle(.orange)
+                    }
+                }
+            }
+        }
         if !attention.isEmpty {
             Section("Needs attention") {
                 ForEach(attention) { doc in NavigationLink(value: doc) { DocumentRow(document: doc) } }

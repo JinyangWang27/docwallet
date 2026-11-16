@@ -15,6 +15,8 @@ final class WalletStoreTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        UserDefaults.standard.removeObject(forKey: AppSettings.lastBackupKey)
+        UserDefaults.standard.removeObject(forKey: AppSettings.restoredSinceBackupKey)
         wallet.cleanUp()
     }
 
@@ -187,10 +189,10 @@ final class WalletStoreTests: XCTestCase {
         XCTAssertTrue(wallet.reminders.cancelled.isEmpty)
 
         // Other names survive a backup.
-        let backup = try await store.exportBackup(password: "correct horse")
+        let backup = try await store.exportBackup(password: "correct horse").data
         let other = try TestWallet()
         defer { other.cleanUp() }
-        _ = try other.store.importBackup(backup, password: "correct horse")
+        _ = try await other.store.importBackup(backup, password: "correct horse")
         XCTAssertEqual(try other.store.holders().first?.aliases, ["Sammy", "Sam Sample"])
     }
 
@@ -300,16 +302,16 @@ final class WalletStoreTests: XCTestCase {
 
     func testEncryptedBackupRoundTrip() async throws {
         let (_, doc) = try savePassport()
-        let backup = try await store.exportBackup(password: "correct horse")
+        let backup = try await store.exportBackup(password: "correct horse").data
         XCTAssertNil(backup.range(of: Data(Fixture.passportNumber.utf8)))
         XCTAssertNil(backup.range(of: Fixture.jpegBytes))
 
         let other = try TestWallet()
         defer { other.cleanUp() }
-        XCTAssertThrowsError(try other.store.importBackup(backup, password: "wrong password")) {
-            XCTAssertEqual($0 as? BackupError, .wrongPasswordOrCorrupted)
+        await assertThrows(BackupError.wrongPasswordOrCorrupted) {
+            _ = try await other.store.importBackup(backup, password: "wrong password")
         }
-        let counts = try other.store.importBackup(backup, password: "correct horse")
+        let counts = try await other.store.importBackup(backup, password: "correct horse")
         XCTAssertEqual(counts.holders, 1)
         XCTAssertEqual(counts.documents, 1)
         let restored = try XCTUnwrap(other.store.document(id: doc.id))
@@ -320,7 +322,8 @@ final class WalletStoreTests: XCTestCase {
         let value7 = try await other.store.attachmentData(restored.attachments[0])
         XCTAssertEqual(value7, Fixture.jpegBytes)
         // Importing again skips existing records instead of duplicating or overwriting them.
-        XCTAssertEqual(try other.store.importBackup(backup, password: "correct horse").documents, 0)
+        let again = try await other.store.importBackup(backup, password: "correct horse")
+        XCTAssertEqual(again.documents, 0)
     }
 
     /// Builds a backup file directly, as an untrusted third party could.
@@ -335,7 +338,7 @@ final class WalletStoreTests: XCTestCase {
         return try BackupFile.seal(walletJSON: json, attachments: files, password: "password1", iterations: 1_000)
     }
 
-    func testRestoreDropsCardSecurityCodesAndKeepsPDFPageCount() throws {
+    func testRestoreDropsCardSecurityCodesAndKeepsPDFPageCount() async throws {
         let pdf = NSMutableData()
         UIGraphicsBeginPDFContextToData(pdf, CGRect(x: 0, y: 0, width: 100, height: 100), nil)
         UIGraphicsBeginPDFPage()
@@ -348,17 +351,18 @@ final class WalletStoreTests: XCTestCase {
                 FieldDto(key: "bank_name", label: "Bank", kind: .text, sensitivity: .public, protected: false, value: "Example"),
             ],
             attachments: [(AttachmentDto(id: UUID().uuidString, kind: .pdf, label: "Statement"), pdf as Data)])
-        XCTAssertEqual(try store.importBackup(backup, password: "password1").documents, 1)
+        let counts = try await store.importBackup(backup, password: "password1")
+        XCTAssertEqual(counts.documents, 1)
         let doc = try XCTUnwrap(wallet.container.mainContext.fetch(FetchDescriptor<WalletDocument>()).first)
         XCTAssertEqual(doc.fields.map(\.key), ["bank_name"], "CVV field must not be restored")
         XCTAssertEqual(doc.attachments.first?.pageCount, 3)
     }
 
-    func testRestoreCannotDowngradeTemplateSensitivity() throws {
+    func testRestoreCannotDowngradeTemplateSensitivity() async throws {
         let backup = try craftedBackup(
             fields: [FieldDto(key: "card_number", label: "Card number", kind: .cardNumber, sensitivity: .public, protected: false, value: Fixture.cardNumber)],
             attachments: [])
-        _ = try store.importBackup(backup, password: "password1")
+        _ = try await store.importBackup(backup, password: "password1")
         let field = try XCTUnwrap(wallet.container.mainContext.fetch(FetchDescriptor<DocumentField>()).first)
         XCTAssertEqual(field.sensitivity, .highlySensitive)
         XCTAssertTrue(field.isProtected)
@@ -367,20 +371,193 @@ final class WalletStoreTests: XCTestCase {
 
     func testFailedRestoreIsAtomic() async throws {
         _ = try savePassport()
-        let backup = try await store.exportBackup(password: "correct horse")
+        let backup = try await store.exportBackup(password: "correct horse").data
         let other = try TestWallet()
         defer { other.cleanUp() }
         // Make attachment writes fail partway through the restore.
         try FileManager.default.removeItem(at: other.location.attachments)
-        XCTAssertThrowsError(try other.store.importBackup(backup, password: "correct horse"))
+        do {
+            _ = try await other.store.importBackup(backup, password: "correct horse")
+            XCTFail("the restore must fail while attachments can't be written")
+        } catch {}
         XCTAssertTrue(try other.store.holders().isEmpty, "no holders committed")
         XCTAssertTrue(try other.container.mainContext.fetch(FetchDescriptor<WalletDocument>()).isEmpty)
         XCTAssertTrue(try other.container.mainContext.fetch(FetchDescriptor<DocumentField>()).isEmpty)
         // A retry after the problem is fixed restores everything, with its attachment.
         try other.location.prepare()
-        XCTAssertEqual(try other.store.importBackup(backup, password: "correct horse").documents, 1)
+        let retried = try await other.store.importBackup(backup, password: "correct horse")
+        XCTAssertEqual(retried.documents, 1)
         let restored = try XCTUnwrap(other.container.mainContext.fetch(FetchDescriptor<WalletDocument>()).first)
         XCTAssertTrue(other.store.attachmentFileExists(restored.attachments[0]))
+    }
+
+    func testBackupReportsAttachmentsWithMissingFiles() async throws {
+        let (_, doc) = try savePassport()
+        let complete = try await store.exportBackup(password: "correct horse")
+        XCTAssertEqual(complete.missingAttachments, 0)
+        let file = wallet.location.attachments.appending(path: "\(doc.attachments[0].id.uuidString).dwenc")
+        try FileManager.default.removeItem(at: file)
+        let partial = try await store.exportBackup(password: "correct horse")
+        XCTAssertEqual(partial.missingAttachments, 1, "a silently incomplete backup would be a false comfort")
+    }
+
+    func testChangesSinceLastBackupAreCounted() throws {
+        let before = Date.now.addingTimeInterval(-60)
+        _ = try savePassport()
+        XCTAssertEqual(try store.documentsChanged(since: before), 1)
+        XCTAssertEqual(try store.documentsChanged(since: .now.addingTimeInterval(60)), 0)
+    }
+
+    /// Restored documents keep their old modification dates, but the last backup still lacks them.
+    func testDocumentsRestoredAfterABackupCountAsChanges() async throws {
+        let (_, doc) = try savePassport()
+        let old = try await store.exportBackup(password: "correct horse").data
+        try store.delete(doc)
+        let empty = try await store.exportBackup(password: "correct horse")
+        store.recordBackupSaved(empty)
+        XCTAssertEqual(try store.documentsChanged(since: empty.snapshotAt), 0)
+
+        _ = try await store.importBackup(old, password: "correct horse")
+        XCTAssertEqual(try store.documentsChanged(since: empty.snapshotAt), 1, "the newer backup doesn't contain it")
+        let full = try await store.exportBackup(password: "correct horse")
+        store.recordBackupSaved(full)
+        XCTAssertEqual(try store.documentsChanged(since: full.snapshotAt), 0)
+    }
+
+    /// The file picker can stay open for a while, and another window can change the wallet meanwhile.
+    func testChangesMadeWhileABackupIsBeingSavedStayOutstanding() async throws {
+        let (holder, _) = try savePassport()
+        let other = try TestWallet()
+        defer { other.cleanUp() }
+        _ = try other.savePassportForBackup()
+        let foreign = try await other.store.exportBackup(password: "correct horse").data
+
+        let backup = try await store.exportBackup(password: "correct horse")
+        // After the snapshot, before the user has saved the file: one edit and one restore.
+        let draft = DocumentDraft(type: .bankCard, holderID: holder.id, defaultReminderDays: nil)
+        try store.save(draft)
+        _ = try await store.importBackup(foreign, password: "correct horse")
+        store.recordBackupSaved(backup)
+
+        let last = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: AppSettings.lastBackupKey))
+        XCTAssertEqual(try store.documentsChanged(since: last), 2, "neither is in the saved file")
+    }
+
+    func testCombiningPeopleCountsTheirDocumentsAsChanged() throws {
+        let (sam, _) = try savePassport()
+        let target = try store.createHolder(name: "Alex Example")
+        let backedUp = Date.now
+        XCTAssertEqual(try store.documentsChanged(since: backedUp), 0)
+        try store.mergeHolder(sam, into: target)
+        XCTAssertEqual(try store.documentsChanged(since: backedUp), 1, "the backup still has the old owner")
+    }
+
+    func testCancelledRestoreAddsNothing() async throws {
+        _ = try savePassport()
+        let backup = try await store.exportBackup(password: "correct horse").data
+        let other = try TestWallet()
+        defer { other.cleanUp() }
+        let restore = Task { try await other.store.importBackup(backup, password: "correct horse") }
+        restore.cancel()
+        do {
+            _ = try await restore.value
+            XCTFail("a cancelled restore must not complete")
+        } catch {}
+        XCTAssertTrue(try other.store.holders().isEmpty)
+    }
+
+    // MARK: Review round 1
+
+    func testSavingAnEditHidesValuesRevealedBefore() async throws {
+        let (_, doc) = try savePassport()
+        let number = try XCTUnwrap(field(doc, "document_number"))
+        store.privacy.reveal(try await store.revealValue(of: number), for: number.id)
+        XCTAssertEqual(store.privacy.revealed[number.id], Fixture.passportNumber)
+
+        let draft = try await store.editableDraft(for: doc)
+        draft.set("document_number", "X1234567")
+        try store.save(draft)
+        XCTAssertNil(store.privacy.revealed[number.id], "the old number must not stay on screen after the edit")
+    }
+
+    func testRescanNeverMovesAnExistingDocumentAndCanRememberTheName() async throws {
+        let (holder, doc) = try savePassport()
+        let scan = suggestFields(documentType: .passport, ocrText: Fixture.mrz, today: "2026-01-01")
+
+        let draft = try await store.editableDraft(for: doc)
+        draft.applyScan(scan, holders: try store.holders())
+        XCTAssertEqual(draft.holderID, holder.id, "\"Sam Sample\" doesn't match the scan, but the document stays theirs")
+        XCTAssertNil(draft.newHolderName)
+        XCTAssertEqual(draft.nameToRemember(for: holder), "Anna Maria Eriksson")
+        try store.save(draft)
+        XCTAssertEqual(holder.aliases, ["Anna Maria Eriksson"])
+        XCTAssertEqual(try store.holders().count, 1)
+
+        // The next scan of a new document now finds them, and there is nothing left to remember.
+        let next = DocumentDraft(type: .passport, holderID: nil, defaultReminderDays: 30)
+        next.applyScan(scan, holders: try store.holders())
+        XCTAssertEqual(next.holderID, holder.id)
+        XCTAssertNil(next.nameToRemember(for: holder))
+    }
+
+    func testScannedNameIsNotRememberedWhenDeclinedOrTyped() async throws {
+        let (holder, doc) = try savePassport()
+        let scan = suggestFields(documentType: .passport, ocrText: Fixture.mrz, today: "2026-01-01")
+        let declined = try await store.editableDraft(for: doc)
+        declined.applyScan(scan, holders: [holder])
+        declined.remembersScannedName = false
+        try store.save(declined)
+        XCTAssertTrue(holder.aliases.isEmpty)
+
+        // Names typed by hand say nothing about who the document belongs to.
+        let typed = try await store.editableDraft(for: doc)
+        typed.set("given_names", "ANNA")
+        XCTAssertNil(typed.nameToRemember(for: holder))
+    }
+
+    func testReschedulingRemindersSkipsDocumentsAlreadyInTheirWindow() throws {
+        let holder = try store.createHolder(name: "Sam Sample")
+        func save(expiry: String, reminder: Int?) throws -> UUID {
+            let draft = DocumentDraft(type: .passport, holderID: holder.id, defaultReminderDays: reminder)
+            draft.reminderDays = reminder
+            draft.set("expiry_date", expiry)
+            return try store.save(draft).id
+        }
+        let now = try XCTUnwrap(ISODay.date(from: "2026-01-01")).addingTimeInterval(12 * 3600)
+        let ahead = try save(expiry: "2026-06-01", reminder: 30)
+        let inWindow = try save(expiry: "2026-01-20", reminder: 30)
+        let dueToday = try save(expiry: "2026-01-31", reminder: 30)
+        let off = try save(expiry: "2026-06-01", reminder: nil)
+        let expired = try save(expiry: "2025-12-01", reminder: 30)
+        wallet.reminders.updated = []
+        wallet.reminders.cancelled = []
+
+        try store.rescheduleReminders(now: now)
+        XCTAssertEqual(wallet.reminders.updated.map(\.documentID), [ahead], "a fired reminder must not come back on every launch")
+        XCTAssertEqual(Set(wallet.reminders.cancelled), [off, expired])
+        XCTAssertFalse(wallet.reminders.cancelled.contains(inWindow))
+        XCTAssertFalse(wallet.reminders.cancelled.contains(dueToday))
+    }
+
+    func testReschedulingKeepsWithinTheSystemLimit() throws {
+        let holder = try store.createHolder(name: "Sam Sample")
+        for i in 0..<(WalletStore.maxScheduledReminders + 5) {
+            let draft = DocumentDraft(type: .passport, holderID: holder.id, defaultReminderDays: 30)
+            draft.set("expiry_date", String(format: "2040-%02d-%02d", i / 28 + 1, i % 28 + 1))
+            try store.save(draft)
+        }
+        wallet.reminders.updated = []
+        try store.rescheduleReminders(now: try XCTUnwrap(ISODay.date(from: "2026-01-01")))
+        XCTAssertEqual(wallet.reminders.updated.count, WalletStore.maxScheduledReminders)
+        XCTAssertEqual(wallet.reminders.updated.first?.expiryDate, "2040-01-01", "the soonest expiry comes first")
+    }
+
+    func testEraseAlsoRemovesAttachmentFilesWithoutARecord() throws {
+        _ = try savePassport()
+        let orphan = wallet.location.attachments.appending(path: "\(UUID().uuidString).dwenc")
+        try Data("left behind".utf8).write(to: orphan)
+        try store.eraseEverything()
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: wallet.location.attachments.path), [])
     }
 
     func testEraseEverything() throws {

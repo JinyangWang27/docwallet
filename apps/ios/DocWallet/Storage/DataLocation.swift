@@ -57,6 +57,15 @@ struct AttachmentStore {
 
     func exists(_ id: UUID) -> Bool { FileManager.default.fileExists(atPath: url(for: id).path) }
 
+    /// Removes every encrypted attachment file, whether or not a record still points to it.
+    func deleteAll() {
+        let fm = FileManager.default
+        for url in (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        where url.pathExtension == "dwenc" {
+            try? fm.removeItem(at: url)
+        }
+    }
+
     func delete(_ id: UUID) throws {
         let url = url(for: id)
         if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }

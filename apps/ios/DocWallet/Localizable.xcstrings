@@ -31,6 +31,26 @@
         }
       }
     },
+    "%@ is locked after too many attempts. Use your passcode to continue.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尝试次数过多，%@已锁定。请使用设备密码继续。"
+          }
+        }
+      }
+    },
+    "%@ is required every time you reveal or copy a protected detail, view an attachment or edit protected details.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每次显示或复制受保护信息、查看附件或编辑受保护信息时，都需要%@。"
+          }
+        }
+      }
+    },
     "%@ isn't a readable PDF.": {
       "localizations": {
         "zh-Hans": {
@@ -47,6 +67,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 不是支持的图片格式。"
+          }
+        }
+      }
+    },
+    "%@ isn't available on this device.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此设备无法使用%@。"
+          }
+        }
+      }
+    },
+    "%@ isn't set up. Set it up in Settings, or use your passcode.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未设置%@。请在“设置”中设置，或使用设备密码。"
+          }
+        }
+      }
+    },
+    "%lld attachments have a missing file and couldn't be included.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld attachment has a missing file and couldn't be included."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld attachments have a missing file and couldn't be included."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有 %lld 个附件的文件缺失，未能包含在备份中。"
           }
         }
       }
@@ -163,6 +231,62 @@
         }
       }
     },
+    "%lld documents changed since then": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld document changed since then"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld documents changed since then"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此后有 %lld 份证件发生变更"
+          }
+        }
+      }
+    },
+    "%lld documents changed since your last backup.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld document changed since your last backup."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld documents changed since your last backup."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次备份后有 %lld 份证件发生变更。"
+          }
+        }
+      }
+    },
     "%lld pages": {
       "localizations": {
         "en": {
@@ -257,6 +381,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "添加护照、身份证、银行卡或证书。所有内容都只保存在本设备上。"
+          }
+        }
+      }
+    },
+    "Add another name": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加其他名称"
           }
         }
       }
@@ -401,6 +535,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "背面"
+          }
+        }
+      }
+    },
+    "Back Up Your Wallet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份你的证件夹"
           }
         }
       }
@@ -690,6 +834,16 @@
         }
       }
     },
+    "Combined with this person when you tap Save.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轻点“保存”后将与此成员合并。"
+          }
+        }
+      }
+    },
     "Contains unexpected characters": {
       "localizations": {
         "zh-Hans": {
@@ -746,6 +900,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法删除"
+          }
+        }
+      }
+    },
+    "Couldn't Erase Everything": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法抹掉全部数据"
           }
         }
       }
@@ -1075,6 +1239,16 @@
         }
       }
     },
+    "Documents with an expiry date appear here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有到期日期的证件会显示在这里。"
+          }
+        }
+      }
+    },
     "Done": {
       "localizations": {
         "zh-Hans": {
@@ -1215,12 +1389,32 @@
         }
       }
     },
+    "Everyone": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有人"
+          }
+        }
+      }
+    },
     "Expired": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "已过期"
+          }
+        }
+      }
+    },
+    "Expired by then": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "届时已过期"
           }
         }
       }
@@ -1318,42 +1512,12 @@
         }
       }
     },
-    "Face ID is locked after too many attempts. Use your passcode to continue.": {
+    "Face ID": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "尝试次数过多，面容 ID 已锁定。请使用设备密码继续。"
-          }
-        }
-      }
-    },
-    "Face ID is required every time you reveal or copy a protected detail, view an attachment or edit protected details.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "每次显示或复制受保护信息、查看附件或编辑受保护信息时，都需要面容 ID。"
-          }
-        }
-      }
-    },
-    "Face ID isn't available on this device.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此设备无法使用面容 ID。"
-          }
-        }
-      }
-    },
-    "Face ID isn't set up. Set it up in Settings, or use your passcode.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "尚未设置面容 ID。请在“设置”中设置，或使用设备密码。"
+            "value": "面容 ID"
           }
         }
       }
@@ -1553,12 +1717,12 @@
         }
       }
     },
-    "If Face ID is unavailable or locked, you can choose to use your device passcode instead.": {
+    "If %@ is unavailable or locked, you can choose to use your device passcode instead.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "如果面容 ID 不可用或已锁定，你可以选择改用设备密码。"
+            "value": "如果%@不可用或已锁定，你可以选择改用设备密码。"
           }
         }
       }
@@ -1698,6 +1862,26 @@
         }
       }
     },
+    "Last backup": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次备份"
+          }
+        }
+      }
+    },
+    "Less than six months left": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有效期不足六个月"
+          }
+        }
+      }
+    },
     "Licence number": {
       "extractionState": "manual",
       "localizations": {
@@ -1728,6 +1912,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "机读区 (MRZ)"
+          }
+        }
+      }
+    },
+    "Many countries only admit travellers whose passport is valid for six more months. Check the entry rules for your destination.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "许多国家要求入境时护照有效期至少还有六个月。请查看目的地的入境规定。"
           }
         }
       }
@@ -1856,6 +2050,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "卡组织"
+          }
+        }
+      }
+    },
+    "Never": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从未"
           }
         }
       }
@@ -2000,6 +2204,16 @@
         }
       }
     },
+    "Nothing to Check": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有可检查的证件"
+          }
+        }
+      }
+    },
     "Number of entries": {
       "extractionState": "manual",
       "localizations": {
@@ -2043,6 +2257,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "有一张照片无法读取。"
+          }
+        }
+      }
+    },
+    "Only the system keyboards can be used in DocWallet, so a third-party keyboard never sees what you type here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DocWallet 中只能使用系统键盘，因此第三方键盘无法看到你在这里输入的内容。"
+          }
+        }
+      }
+    },
+    "Optic ID": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optic ID"
           }
         }
       }
@@ -2216,6 +2450,16 @@
         }
       }
     },
+    "Person": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "成员"
+          }
+        }
+      }
+    },
     "Personal number": {
       "extractionState": "manual",
       "localizations": {
@@ -2304,12 +2548,12 @@
         }
       }
     },
-    "Protected details need Face ID to reveal or copy. Copied values stay on this device and clear from the clipboard after %lld seconds, but apps you paste into keep what they receive.": {
+    "Protected details need %@ to reveal or copy. Copied values stay on this device and clear from the clipboard after %lld seconds, but apps you paste into keep what they receive.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "受保护的信息需要面容 ID 才能显示或复制。复制的内容只保留在本设备上，并在 %lld 秒后从剪贴板清除，但已粘贴到其他应用中的内容会被保留。"
+            "value": "受保护的信息需要%1$@才能显示或复制。复制的内容只保留在本设备上，并在 %2$lld 秒后从剪贴板清除，但已粘贴到其他应用中的内容会被保留。"
           }
         }
       }
@@ -2354,6 +2598,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "备注"
+          }
+        }
+      }
+    },
+    "Remember “%@” as another name for %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将“%1$@”记为%2$@的其他名称"
           }
         }
       }
@@ -2508,12 +2762,12 @@
         }
       }
     },
-    "Scans with any of these names are matched to this person.": {
+    "Scans with any of these names are matched to this person. Add the name as printed on their passport if it differs.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "扫描到这些名称中的任何一个时，都会匹配到此成员。"
+            "value": "扫描到其中任一名称时，会自动匹配到此成员。如果护照上印的姓名不同，请在此添加。"
           }
         }
       }
@@ -2571,6 +2825,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "性别"
+          }
+        }
+      }
+    },
+    "Some data may still be on this device. Restart DocWallet and try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "部分数据可能仍留在本设备上。请重新启动 DocWallet 后再试。"
           }
         }
       }
@@ -2699,6 +2963,16 @@
         }
       }
     },
+    "The backup file couldn't be read.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取备份文件。"
+          }
+        }
+      }
+    },
     "The document couldn't be saved. Nothing was changed.": {
       "localizations": {
         "zh-Hans": {
@@ -2807,6 +3081,16 @@
         }
       }
     },
+    "This phone holds the only copy of your documents.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的证件目前只保存在这部手机上。"
+          }
+        }
+      }
+    },
     "Title": {
       "localizations": {
         "zh-Hans": {
@@ -2817,12 +3101,42 @@
         }
       }
     },
+    "Touch ID": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "触控 ID"
+          }
+        }
+      }
+    },
     "Travel & Residence": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "旅行与居留"
+          }
+        }
+      }
+    },
+    "Trip Check": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出行检查"
+          }
+        }
+      }
+    },
+    "Trip date": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出行日期"
           }
         }
       }
@@ -2923,6 +3237,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "有效"
+          }
+        }
+      }
+    },
+    "Valid for the trip": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "出行时有效"
           }
         }
       }

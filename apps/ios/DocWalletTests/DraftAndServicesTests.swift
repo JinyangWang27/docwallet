@@ -117,9 +117,20 @@ final class ReminderTests: XCTestCase {
         XCTAssertNil(NotificationReminderScheduler.request(
             for: ReminderInfo(documentID: id, title: "x", expiryDate: "2030-01-01", daysBefore: nil), today: "2026-01-01", now: .distantPast))
         XCTAssertNil(NotificationReminderScheduler.request(
-            for: ReminderInfo(documentID: id, title: "x", expiryDate: "2026-01-10", daysBefore: 30), today: "2026-01-01",
+            for: ReminderInfo(documentID: id, title: "x", expiryDate: "2025-12-31", daysBefore: 30), today: "2026-01-01",
             now: .distantPast),
-            "reminder day already passed")
+            "already expired")
+    }
+
+    /// A document added when its reminder day has already passed is still announced once, the next morning.
+    func testDocumentAddedInsideItsReminderWindowStillGetsAReminder() throws {
+        let request = try XCTUnwrap(NotificationReminderScheduler.request(
+            for: ReminderInfo(documentID: UUID(), title: "Passport", expiryDate: "2026-01-10", daysBefore: 30),
+            today: "2026-01-01", now: date("2026-01-01", hour: 15)))
+        let trigger = try XCTUnwrap(request.trigger as? UNCalendarNotificationTrigger)
+        XCTAssertEqual(trigger.dateComponents.month, 1)
+        XCTAssertEqual(trigger.dateComponents.day, 2)
+        XCTAssertEqual(trigger.dateComponents.hour, 9)
     }
 }
 

@@ -73,6 +73,15 @@ final class TestWallet {
     }
 
     func cleanUp() { try? FileManager.default.removeItem(at: root) }
+
+    /// A second wallet's own person and passport, for backups that come from somewhere else.
+    func savePassportForBackup() throws -> WalletDocument {
+        let holder = try store.createHolder(name: "Alex Example")
+        let draft = DocumentDraft(type: .passport, holderID: holder.id, defaultReminderDays: 30)
+        draft.set("document_number", "X0000000")
+        draft.set("expiry_date", "2036-01-01")
+        return try store.save(draft)
+    }
 }
 
 extension DocumentDraft {

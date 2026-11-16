@@ -60,7 +60,11 @@ final class WalletStore {
     func mergeHolder(_ source: Holder, into target: Holder) throws {
         guard source.id != target.id else { return }
         let documents = source.documents
-        documents.forEach { $0.holder = target }
+        // A new owner is a change to the document: a backup made before the merge has the old one.
+        documents.forEach {
+            $0.holder = target
+            $0.updatedAt = .now
+        }
         // Detach before deleting: the cascade rule would otherwise delete the moved documents.
         source.documents = []
         target.aliases = Self.otherNames(target.aliases + [source.name] + source.aliases, excluding: target.name)
@@ -115,10 +119,16 @@ final class WalletStore {
         guard !draft.hasForbiddenField else { throw StoreError.forbiddenField }
         // Any failure (sealing, file write, save) undoes every pending change and new file.
         var written: [UUID] = []
+        // A value revealed before the edit may be outdated (or its field gone) afterwards.
+        let revealedBefore = try draft.existingID.flatMap { try document(id: $0) }?.fields.map(\.id) ?? []
         do {
             if let newHolder { context.insert(newHolder) }
+            if draft.remembersScannedName, let name = draft.nameToRemember(for: newHolder == nil ? holder : nil) {
+                holder.aliases = Self.otherNames(holder.aliases + [name], excluding: holder.name)
+            }
             let (document, removed) = try apply(draft, holder: holder, written: &written)
             try context.save()
+            (revealedBefore + document.fields.map(\.id)).forEach { privacy.hide($0) }
             removeFiles(removed)
             reminders?.update(ReminderInfo(document))
             return document
@@ -310,16 +320,89 @@ final class WalletStore {
             fields: fields, attachments: attachments, reminderDays: document.reminderDays)
     }
 
+    // MARK: Reminders
+
+    /// iOS keeps at most 64 pending local notifications per app.
+    static let maxScheduledReminders = 60
+
+    /// Brings the scheduled notifications in line with the documents: reminders are lost when notification
+    /// permission was granted late, and iOS silently drops requests beyond its limit. Run at launch.
+    ///
+    /// Only reminders whose day is still ahead are (re)scheduled, the soonest-expiring documents first.
+    /// A document already inside its reminder window is left alone, so opening the app never repeats a
+    /// reminder that has fired; reminders of documents without one, or already expired, are cancelled.
+    func rescheduleReminders(now: Date = .now) throws {
+        guard let reminders else { return }
+        let today = ISODay.string(from: now)
+        func reminderDayIsAhead(_ document: WalletDocument) -> Bool {
+            guard let days = document.reminderDays, let expiry = document.expiryDate.flatMap(ISODay.date),
+                let day = ISODay.calendar.date(byAdding: .day, value: -days, to: expiry)
+            else { return false }
+            return day > now
+        }
+        let documents = try context.fetch(FetchDescriptor<WalletDocument>())
+        documents
+            .filter { $0.reminderDays == nil || ($0.expiryDate ?? "") < today }
+            .forEach { reminders.cancel(documentID: $0.id) }
+        documents
+            .filter(reminderDayIsAhead)
+            .sorted { ($0.expiryDate ?? "") < ($1.expiryDate ?? "") }
+            .prefix(Self.maxScheduledReminders)
+            .forEach { reminders.update(ReminderInfo($0)) }
+    }
+
     // MARK: Backup
 
-    func exportBackup(password: String, method: AuthMethod = .biometrics) async throws -> Data {
+    struct BackupExport {
+        let data: Data
+        /// Attachments listed in the wallet whose encrypted file is gone; they can't be part of the backup.
+        let missingAttachments: Int
+        /// When the wallet was read for this backup. Anything changed later is not in it.
+        let snapshotAt: Date
+        /// The restored-document markers this backup covers (see `AppSettings.restoredSinceBackupKey`).
+        let coveredRestores: [String]
+    }
+
+    /// Documents the backup saved at `date` doesn't have in their current form: changed or added after it,
+    /// or restored from another file since (those keep their older modification dates).
+    func documentsChanged(since date: Date) throws -> Int {
+        let restored = Set(UserDefaults.standard.stringArray(forKey: AppSettings.restoredSinceBackupKey) ?? [])
+        return try context.fetch(FetchDescriptor<WalletDocument>())
+            .filter { $0.updatedAt > date || restored.contains($0.id.uuidString) }
+            .count
+    }
+
+    /// Call once the user has saved an exported backup file. Freshness is measured against the moment the
+    /// wallet was read, not the moment the file was saved: changes made in between (the file picker can stay
+    /// open, another window can edit) are not in the file and stay outstanding.
+    func recordBackupSaved(_ backup: BackupExport) {
+        let defaults = UserDefaults.standard
+        defaults.set(backup.snapshotAt.timeIntervalSince1970, forKey: AppSettings.lastBackupKey)
+        let covered = Set(backup.coveredRestores)
+        let outstanding = (defaults.stringArray(forKey: AppSettings.restoredSinceBackupKey) ?? []).filter { !covered.contains($0) }
+        if outstanding.isEmpty {
+            defaults.removeObject(forKey: AppSettings.restoredSinceBackupKey)
+        } else {
+            defaults.set(outstanding, forKey: AppSettings.restoredSinceBackupKey)
+        }
+    }
+
+    func exportBackup(password: String, method: AuthMethod = .biometrics) async throws -> BackupExport {
+        guard password.count >= BackupFile.minimumPasswordLength else { throw BackupError.weakPassword }
         try await authenticate(String(localized: "Export an encrypted backup"), method)
+        let snapshotAt = Date.now
+        let coveredRestores = UserDefaults.standard.stringArray(forKey: AppSettings.restoredSinceBackupKey) ?? []
         let holders = try holders()
         let documents = try context.fetch(FetchDescriptor<WalletDocument>())
         var files: [UUID: Data] = [:]
+        var missing = 0
         let dtos = try documents.map { doc in
-            for a in doc.attachments where attachmentStore.exists(a.id) {
-                files[a.id] = try attachmentStore.read(a.id)
+            for a in doc.attachments {
+                if attachmentStore.exists(a.id) {
+                    files[a.id] = try attachmentStore.read(a.id)
+                } else {
+                    missing += 1
+                }
             }
             return DocumentDto(
                 id: doc.id.uuidString, documentType: doc.type, holderId: doc.holder?.id.uuidString ?? "",
@@ -345,13 +428,25 @@ final class WalletStore {
                     aliases: $0.aliases)
             },
             documents: dtos)
-        return try BackupFile.seal(walletJSON: encodeWallet(wallet: wallet), attachments: files, password: password)
+        let json = try encodeWallet(wallet: wallet)
+        // Key derivation and sealing take a noticeable moment: keep them off the main thread.
+        let attachments = files
+        let data = try await Task.detached(priority: .userInitiated) {
+            try BackupFile.seal(walletJSON: json, attachments: attachments, password: password)
+        }.value
+        return BackupExport(
+            data: data, missingAttachments: missing, snapshotAt: snapshotAt, coveredRestores: coveredRestores)
     }
 
     /// Adds holders and documents from a backup. Records whose id already exists are skipped, never overwritten.
     /// The restore is atomic: one save at the end, and any failure undoes every insert and new file.
-    func importBackup(_ data: Data, password: String) throws -> (holders: Int, documents: Int) {
-        let (json, files) = try BackupFile.open(data, password: password)
+    func importBackup(_ data: Data, password: String) async throws -> (holders: Int, documents: Int) {
+        // Key derivation and decryption run off the main thread; the inserts below happen in one go on it.
+        let (json, files) = try await Task.detached(priority: .userInitiated) {
+            try BackupFile.open(data, password: password)
+        }.value
+        // Decryption takes a moment; a restore the user has cancelled meanwhile must not add anything.
+        try Task.checkCancellation()
         let wallet = try decodeWallet(json: json)
         var restoredHolders: [UUID: Holder] = [:]
         var restoredDocuments: [WalletDocument] = []
@@ -416,6 +511,11 @@ final class WalletStore {
             throw error
         }
         restoredDocuments.forEach { reminders?.update(ReminderInfo($0)) }
+        if !restoredDocuments.isEmpty {
+            let known = UserDefaults.standard.stringArray(forKey: AppSettings.restoredSinceBackupKey) ?? []
+            UserDefaults.standard.set(
+                known + restoredDocuments.map(\.id.uuidString), forKey: AppSettings.restoredSinceBackupKey)
+        }
         return (restoredHolders.count, restoredDocuments.count)
     }
 
@@ -431,8 +531,12 @@ final class WalletStore {
         try context.delete(model: DocumentAttachment.self)
         try context.save()
         removeFiles(attachmentIDs)
+        // Also files no record points to any more (e.g. left behind by an interrupted delete).
+        attachmentStore.deleteAll()
         documentIDs.forEach { reminders?.cancel(documentID: $0) }
         try vault.destroyKey()
+        UserDefaults.standard.removeObject(forKey: AppSettings.lastBackupKey)
+        UserDefaults.standard.removeObject(forKey: AppSettings.restoredSinceBackupKey)
         privacy.lock()
     }
 }

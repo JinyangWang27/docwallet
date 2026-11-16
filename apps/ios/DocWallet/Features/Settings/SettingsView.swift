@@ -8,9 +8,15 @@ struct SettingsView: View {
     @AppStorage(AppSettings.reminderDaysKey) private var reminderDays = 30
     @AppStorage(AppSettings.clipboardSecondsKey) private var clipboardSeconds = Int(SecureClipboard.defaultExpiry)
     @State private var showingExport = false
+    @AppStorage(AppSettings.lastBackupKey) private var lastBackup = 0.0
     @State private var showingRestorePicker = false
-    @State private var restoreData: RestoreFile?
     @State private var confirmErase = false
+    @State private var eraseFailed = false
+
+    private var changedSinceBackup: Int {
+        guard lastBackup > 0 else { return 0 }
+        return (try? store.documentsChanged(since: Date(timeIntervalSince1970: lastBackup))) ?? 0
+    }
 
     var body: some View {
         NavigationStack {
@@ -36,8 +42,9 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Label("Face ID is required every time you reveal or copy a protected detail, view an attachment or edit protected details.", systemImage: "faceid")
-                    Label("If Face ID is unavailable or locked, you can choose to use your device passcode instead.", systemImage: "key")
+                    Label("\(Biometry.name) is required every time you reveal or copy a protected detail, view an attachment or edit protected details.", systemImage: Biometry.symbol)
+                    Label("If \(Biometry.name) is unavailable or locked, you can choose to use your device passcode instead.", systemImage: "key")
+                    Label("Only the system keyboards can be used in DocWallet, so a third-party keyboard never sees what you type here.", systemImage: "keyboard")
                     Label("Details and attachments are encrypted on this device with a key that never leaves it.", systemImage: "lock.shield")
                 } header: {
                     Text("Security")
@@ -45,6 +52,18 @@ struct SettingsView: View {
                 .font(.subheadline)
 
                 Section {
+                    LabeledContent("Last backup") {
+                        if lastBackup > 0 {
+                            Text(Date(timeIntervalSince1970: lastBackup).formatted(date: .abbreviated, time: .omitted))
+                        } else {
+                            Text("Never")
+                        }
+                    }
+                    if changedSinceBackup > 0 {
+                        Label("\(changedSinceBackup) documents changed since then", systemImage: "exclamationmark.triangle")
+                            .font(.subheadline)
+                            .foregroundStyle(.orange)
+                    }
                     Button { showingExport = true } label: { Label("Export Encrypted Backup", systemImage: "square.and.arrow.up") }
                     Button { showingRestorePicker = true } label: { Label("Restore from Backup", systemImage: "square.and.arrow.down") }
                 } header: {
@@ -68,20 +87,23 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(isPresented: $showingExport) { BackupExportView() }
-            .fileImporter(isPresented: $showingRestorePicker, allowedContentTypes: [.data]) { result in
-                guard case .success(let url) = result else { return }
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                if let data = try? Data(contentsOf: url) { restoreData = RestoreFile(data: data) }
-            }
-            .sheet(item: $restoreData) { BackupRestoreView(file: $0) }
+            .backupRestore(isPresented: $showingRestorePicker)
             .confirmationDialog("Erase all DocWallet data?", isPresented: $confirmErase, titleVisibility: .visible) {
                 Button("Erase Everything", role: .destructive) {
-                    try? store.eraseEverything()
-                    dismiss()
+                    do {
+                        try store.eraseEverything()
+                        dismiss()
+                    } catch {
+                        eraseFailed = true
+                    }
                 }
             } message: {
                 Text("All people, documents and attachments will be permanently deleted from this device.")
+            }
+            .alert("Couldn't Erase Everything", isPresented: $eraseFailed) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Some data may still be on this device. Restart DocWallet and try again.")
             }
         }
     }
@@ -90,6 +112,36 @@ struct SettingsView: View {
 struct RestoreFile: Identifiable {
     let id = UUID()
     let data: Data
+}
+
+extension View {
+    /// The restore flow: a file picker, then the password sheet. Used from Settings and from the first screen,
+    /// so a new phone can start from a backup instead of an empty wallet.
+    func backupRestore(isPresented: Binding<Bool>) -> some View {
+        modifier(BackupRestoreFlow(isPresented: isPresented))
+    }
+}
+
+private struct BackupRestoreFlow: ViewModifier {
+    @Binding var isPresented: Bool
+    @State private var file: RestoreFile?
+    @State private var unreadable = false
+
+    func body(content: Content) -> some View {
+        content
+            .fileImporter(isPresented: $isPresented, allowedContentTypes: [.data]) { result in
+                guard case .success(let url) = result else { return }
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                if let data = try? Data(contentsOf: url) {
+                    file = RestoreFile(data: data)
+                } else {
+                    unreadable = true
+                }
+            }
+            .sheet(item: $file) { BackupRestoreView(file: $0) }
+            .alert("The backup file couldn't be read.", isPresented: $unreadable) { Button("OK", role: .cancel) {} }
+    }
 }
 
 struct BackupDocument: FileDocument {
@@ -108,6 +160,8 @@ struct BackupExportView: View {
     @State private var confirmation = ""
     @State private var working = false
     @State private var exported: BackupDocument?
+    @State private var backup: WalletStore.BackupExport?
+    @State private var missingAttachments = 0
     @State private var handler = ProtectedActionHandler()
     @State private var finished = false
 
@@ -141,9 +195,17 @@ struct BackupExportView: View {
                 document: exported, contentType: .data,
                 defaultFilename: "DocWallet-\(ISODay.today).dwbackup"
             ) { result in
-                if case .success = result { finished = true }
+                guard case .success = result else { return }
+                if let backup { store.recordBackupSaved(backup) }
+                finished = true
             }
-            .alert("Backup Saved", isPresented: $finished) { Button("OK") { dismiss() } }
+            .alert("Backup Saved", isPresented: $finished) {
+                Button("OK") { dismiss() }
+            } message: {
+                if missingAttachments > 0 {
+                    Text("\(missingAttachments) attachments have a missing file and couldn't be included.")
+                }
+            }
         }
     }
 
@@ -152,7 +214,10 @@ struct BackupExportView: View {
         let password = password
         Task {
             await handler.run { method in
-                exported = BackupDocument(data: try await store.exportBackup(password: password, method: method))
+                let backup = try await store.exportBackup(password: password, method: method)
+                missingAttachments = backup.missingAttachments
+                self.backup = backup
+                exported = BackupDocument(data: backup.data)
             }
             working = false
         }
@@ -165,7 +230,9 @@ struct BackupRestoreView: View {
     let file: RestoreFile
     @State private var password = ""
     @State private var message: String?
+    @State private var restored = false
     @State private var working = false
+    @State private var task: Task<Void, Never>?
 
     var body: some View {
         NavigationStack {
@@ -187,9 +254,14 @@ struct BackupRestoreView: View {
             }
             .navigationTitle("Restore Backup")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() }.disabled(working) }
+            }
+            // A restore in progress finishes or fails here; it is never left running behind a closed sheet.
+            .interactiveDismissDisabled(working)
+            .onDisappear { task?.cancel() }
             .alert("Restore", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-                Button("OK", role: .cancel) {}
+                Button("OK", role: .cancel) { if restored { dismiss() } }
             } message: {
                 Text(message ?? "")
             }
@@ -198,14 +270,15 @@ struct BackupRestoreView: View {
 
     private func restore() {
         working = true
-        // PBKDF2 takes a moment; yield so the spinner shows.
-        Task {
-            await Task.yield()
+        task = Task {
             do {
-                let (holders, documents) = try store.importBackup(file.data, password: password)
+                let (holders, documents) = try await store.importBackup(file.data, password: password)
+                restored = true
                 message = String(localized: "Restored \(holders) people and \(documents) documents.")
             } catch BackupError.wrongPasswordOrCorrupted {
                 message = String(localized: "Wrong password, or the backup is damaged.")
+            } catch is CancellationError {
+                return
             } catch BackupError.notABackup, BackupError.unsupportedVersion {
                 message = String(localized: "This file isn't a DocWallet backup this version can read.")
             } catch {

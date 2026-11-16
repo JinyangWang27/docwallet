@@ -5,6 +5,7 @@ struct OnboardingView: View {
     @Environment(WalletStore.self) private var store
     @State private var name = ""
     @State private var failed = false
+    @State private var showingRestore = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -40,6 +41,9 @@ struct OnboardingView: View {
             .controlSize(.large)
             .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
             .accessibilityIdentifier("getStarted")
+            Button("Restore from Backup") { showingRestore = true }
+                .font(.subheadline)
+                .accessibilityIdentifier("onboardingRestore")
             Spacer()
             Label("Stored only on this device. No account, no tracking.", systemImage: "lock.shield")
                 .font(.footnote)
@@ -48,6 +52,7 @@ struct OnboardingView: View {
         .padding(24)
         .frame(maxWidth: 500)
         .alert("Couldn't create your profile", isPresented: $failed) { Button("OK", role: .cancel) {} }
+        .backupRestore(isPresented: $showingRestore)
     }
 
     private func create() {
@@ -132,7 +137,10 @@ struct HolderEditor: View {
     @State private var name = ""
     @State private var notes = ""
     @State private var aliases: [String] = []
+    @State private var newAlias = ""
     @State private var pendingMerge: Holder?
+    /// People to combine into this one. Nothing is merged until Save, so Cancel really cancels.
+    @State private var merging: [Holder] = []
     @State private var failed = false
 
     private var existing: Holder? {
@@ -144,18 +152,36 @@ struct HolderEditor: View {
             Form {
                 TextField("Name", text: $name)
                 TextField("Notes (optional)", text: $notes, axis: .vertical).lineLimit(2...4)
-                if !aliases.isEmpty {
+                if existing != nil {
                     Section {
                         ForEach(aliases, id: \.self) { Text($0) }
                             .onDelete { aliases.remove(atOffsets: $0) }
+                        HStack {
+                            TextField("Add another name", text: $newAlias)
+                                .textInputAutocapitalization(.words)
+                                .autocorrectionDisabled()
+                                .submitLabel(.done)
+                                .onSubmit(addAlias)
+                            Button(action: addAlias) { Image(systemName: "plus.circle.fill") }
+                                .buttonStyle(.borderless)
+                                .disabled(newAlias.trimmingCharacters(in: .whitespaces).isEmpty)
+                                .accessibilityLabel(Text("Add another name"))
+                        }
                     } header: {
                         Text("Other Names")
                     } footer: {
-                        Text("Scans with any of these names are matched to this person.")
+                        Text("Scans with any of these names are matched to this person. Add the name as printed on their passport if it differs.")
+                    }
+                }
+                if !merging.isEmpty {
+                    Section {
+                        ForEach(merging) { Label($0.name, systemImage: "arrow.triangle.merge") }
+                    } footer: {
+                        Text("Combined with this person when you tap Save.")
                     }
                 }
                 if let holder = existing {
-                    let others = holders.filter { $0.id != holder.id }
+                    let others = holders.filter { other in other.id != holder.id && !merging.contains { $0.id == other.id } }
                     if !others.isEmpty {
                         Section {
                             Menu("Combine with Another Person…") {
@@ -198,25 +224,33 @@ struct HolderEditor: View {
         .presentationDetents([.medium, .large])
     }
 
+    private func addAlias() {
+        let alias = newAlias.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !alias.isEmpty && !aliases.contains(alias) { aliases.append(alias) }
+        newAlias = ""
+    }
+
+    /// Queues the merge and previews what it brings into the names and notes being edited.
     private func merge() {
-        guard let source = pendingMerge, let holder = existing else { return }
-        // Keep unsaved edits: add only what the merge brings in to the names and notes being edited.
+        guard let source = pendingMerge, existing != nil else { return }
+        merging.append(source)
         let incoming = [source.name] + source.aliases
-        let incomingNotes = source.notes
-        do {
-            try store.mergeHolder(source, into: holder)
-            aliases += incoming.filter { !aliases.contains($0) && $0 != name.trimmingCharacters(in: .whitespacesAndNewlines) }
-            notes = WalletStore.combinedNotes(notes, incomingNotes)
-        } catch {
-            failed = true
-        }
+        aliases += incoming.filter { !aliases.contains($0) && $0 != name.trimmingCharacters(in: .whitespacesAndNewlines) }
+        notes = WalletStore.combinedNotes(notes, source.notes)
     }
 
     private func save() {
+        addAlias()
         do {
             switch target {
             case .new: try store.createHolder(name: name, notes: notes)
-            case .existing(let h): try store.updateHolder(h, name: name, notes: notes, aliases: aliases)
+            case .existing(let h):
+                while let source = merging.first {
+                    try store.mergeHolder(source, into: h)
+                    merging.removeFirst()
+                }
+                // The edited names and notes (already including what the merges brought in) win.
+                try store.updateHolder(h, name: name, notes: notes, aliases: aliases)
             }
             dismiss()
         } catch {

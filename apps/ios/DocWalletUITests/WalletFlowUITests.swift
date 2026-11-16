@@ -14,8 +14,12 @@ final class WalletFlowUITests: XCTestCase {
         return app
     }
 
+    /// Scrolls in short steps: the form builds its rows lazily, so a full swipe can carry a row that is merely
+    /// hidden by the keyboard right off the screen, where it stops existing.
     private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
-        for _ in 0..<8 where !element.isHittable { app.swipeUp() }
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+        for _ in 0..<16 where !element.isHittable { from.press(forDuration: 0.05, thenDragTo: to) }
     }
 
     func testCreatePassportManuallyPersistsAndStaysMasked() throws {

@@ -73,4 +73,25 @@ final class CoreIntegrationTests: XCTestCase {
         XCTAssertEqual(ISODay.string(from: date), "2030-07-04")
         XCTAssertNil(ISODay.date(from: "garbage"))
     }
+
+    /// The date field shows a picker as soon as this parses, so half-typed and impossible dates must not.
+    func testISODayOnlyAcceptsCompleteRealDates() {
+        for typed in ["2030-12-2", "2030-12-0", "2030-02-31", "2030-13-01", "25-12-2030", "2030-1-05", "2030--1-5", " 2030-07-04"] {
+            XCTAssertNil(ISODay.date(from: typed), typed)
+        }
+        XCTAssertNotNil(ISODay.date(from: "2028-02-29"))
+        // Other typed forms become a real date once the core has normalized them.
+        XCTAssertNotNil(ISODay.date(from: normalizeField(kind: .date, value: "2030-12-2")))
+        XCTAssertNotNil(ISODay.date(from: normalizeField(kind: .date, value: "25.12.2030")))
+    }
+
+    func testTripValidityComesFromRust() {
+        XCTAssertEqual(tripValidity(documentType: .passport, expiry: "2026-05-31", tripDate: "2026-06-01"), .expiredBeforeTrip)
+        if case .shortValidity = tripValidity(documentType: .passport, expiry: "2026-09-01", tripDate: "2026-06-01") {} else {
+            XCTFail("a passport with three months left is short for most borders")
+        }
+        if case .valid = tripValidity(documentType: .drivingLicence, expiry: "2026-09-01", tripDate: "2026-06-01") {} else {
+            XCTFail("the six-month rule is about passports")
+        }
+    }
 }

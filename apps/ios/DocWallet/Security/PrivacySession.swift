@@ -41,6 +41,11 @@ final class PrivacySession {
 enum AppSettings {
     static let reminderDaysKey = "defaultReminderDays"
     static let clipboardSecondsKey = "clipboardSeconds"
+    /// `timeIntervalSince1970` of the last backup the user saved; 0 when there has never been one.
+    static let lastBackupKey = "lastBackupAt"
+    /// Ids of documents restored from a file since the last backup. They keep their original modification
+    /// dates, so a date comparison alone would not show that the last backup lacks them.
+    static let restoredSinceBackupKey = "restoredSinceBackup"
 
     static var defaultReminderDays: Int {
         UserDefaults.standard.object(forKey: reminderDaysKey) as? Int ?? 30

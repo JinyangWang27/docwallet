@@ -25,6 +25,8 @@ documents, especially the section on key loss and backups.
 - AES-GCM encryption of protected values and attachments. The key is in the Keychain (this device only).
 - Expiry status (Valid / Expiring soon / Expired / No expiry) from the core, plus local reminders
   (default 30 days, set per document).
+- Trip Check: pick a travel date and see which documents will have expired, and which passports have less than
+  six months left (rule from the core).
 - Search, category/holder chips, status filter, sorting.
 - Privacy cover in the app switcher. Revealed values are cleared when the app goes to the background.
 - Password-encrypted backup export and restore.

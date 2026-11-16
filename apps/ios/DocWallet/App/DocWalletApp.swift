@@ -3,6 +3,7 @@ import SwiftUI
 
 @main
 struct DocWalletApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var bootstrap = AppBootstrap.start()
 
     var body: some Scene {
@@ -17,6 +18,16 @@ struct DocWalletApp: App {
                 StartupErrorView(message: message)
             }
         }
+    }
+}
+
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    /// Document numbers are typed into this app, and a third-party keyboard with full access can send
+    /// keystrokes off the device. Only the system keyboards are allowed here.
+    func application(
+        _ application: UIApplication, shouldAllowExtensionPointIdentifier identifier: UIApplication.ExtensionPointIdentifier
+    ) -> Bool {
+        identifier != .keyboard
     }
 }
 

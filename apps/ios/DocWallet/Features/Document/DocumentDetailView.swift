@@ -45,7 +45,7 @@ struct DocumentDetailView: View {
                 Text("Details")
             } footer: {
                 if document.fields.contains(where: \.isProtected) {
-                    Text("Protected details need Face ID to reveal or copy. Copied values stay on this device and clear from the clipboard after \(clipboardSeconds) seconds, but apps you paste into keep what they receive.")
+                    Text("Protected details need \(Biometry.name) to reveal or copy. Copied values stay on this device and clear from the clipboard after \(clipboardSeconds) seconds, but apps you paste into keep what they receive.")
                 }
             }
             attachmentsSection

@@ -44,6 +44,14 @@ another app has already read or pasted. The app says so in the document footer a
   included, for the app-switcher snapshot. It is skipped while the system Face ID prompt is up.
 - On `.background`: every revealed value is cleared and the attachment viewer closes.
 - Revealed values also hide automatically after 30 s, and when you leave the document.
+- Saving an edit hides every value of that document that was revealed before it.
+- On iPad each window has its own privacy cover.
+
+## Keyboards
+
+Third-party keyboards are refused app-wide (`application(_:shouldAllowExtensionPointIdentifier:)` returns
+`false` for `.keyboard`), so a keyboard extension with full access never sees document numbers typed here.
+Autocorrection is off for every field.
 
 ## Threat model
 
@@ -64,8 +72,7 @@ another app has already read or pasted. The app says so in the document footer a
   run code as the app on an unlocked device.
 - While the **editor** is open after authentication, decrypted values sit in memory until it closes.
   Backgrounding covers the UI but doesn't close the editor, so unsaved edits aren't lost.
-- Compromised OS, malicious keyboards (we turn off autocorrect but can't control third-party keyboards), and
-  screen recording by the user are out of scope.
+- Compromised OS and screen recording by the user are out of scope.
 
 ## Key loss, migration and recovery
 
@@ -78,7 +85,9 @@ another app has already read or pasted. The app says so in the document footer a
   `"DWBK" | v1 | PBKDF2 iterations | salt(16) | AES-256-GCM(payload)`. The key is
   PBKDF2-HMAC-SHA256 (CommonCrypto, 600 000 iterations, NFC-normalized password), and the header is authenticated.
   The payload is the core's versioned `WalletDto` JSON plus attachment bytes. Restore only adds records and never
-  overwrites existing ones. A forgotten backup password can't be recovered.
+  overwrites existing ones. It is offered on the first screen too, so a new phone can start from a backup.
+  An export says how many attachments it had to leave out because their file is missing, and Settings shows
+  the date of the last backup and how many documents changed since. A forgotten backup password can't be recovered.
 
 **Status:** this is a **personal beta**. Backups are manual. Until you've exported one and checked a restore,
 treat the data on the phone as a single copy.

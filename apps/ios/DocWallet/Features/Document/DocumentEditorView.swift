@@ -84,6 +84,12 @@ struct DocumentEditorView: View {
                         if let name = draft.newHolderName { Text("\(name) (New)").tag(UUID?.none) }
                         ForEach(holders) { Text($0.name).tag(Optional($0.id)) }
                     }
+                    if let holder = holders.first(where: { $0.id == draft.holderID }),
+                        let name = draft.nameToRemember(for: holder)
+                    {
+                        Toggle("Remember “\(name)” as another name for \(holder.name)", isOn: $draft.remembersScannedName)
+                            .font(.subheadline)
+                    }
                 } header: {
                     Label(draft.type.localizedName, systemImage: draft.type.symbol)
                 }
@@ -383,9 +389,12 @@ struct FieldEditorRow: View {
     }
 }
 
-/// Optional civil date: empty until set, then a compact picker. Typed `DD.MM.YYYY` etc. is normalized by the core.
+/// Optional civil date: empty until set, then a compact picker. The picker only replaces the text field once
+/// the value is a complete, real `YYYY-MM-DD` day, so typing is never interrupted; other typed forms
+/// (`DD.MM.YYYY`, `2030-1-5`) are normalized by the core when typing ends.
 struct DateFieldInput: View {
     @Binding var value: String
+    @FocusState private var focused: Bool
 
     var body: some View {
         if let date = ISODay.date(from: value) {
@@ -405,10 +414,18 @@ struct DateFieldInput: View {
                 TextField("YYYY-MM-DD", text: $value)
                     .keyboardType(.numbersAndPunctuation)
                     .autocorrectionDisabled()
+                    .focused($focused)
+                    .onSubmit(normalize)
+                    .onChange(of: focused) { _, isFocused in if !isFocused { normalize() } }
                 Button("Pick Date") { value = ISODay.today }
                     .buttonStyle(.borderless)
             }
         }
+    }
+
+    private func normalize() {
+        let normalized = normalizeField(kind: .date, value: value)
+        if normalized != value { value = normalized }
     }
 }
 

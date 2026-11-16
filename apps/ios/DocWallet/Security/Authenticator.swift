@@ -27,11 +27,37 @@ enum AuthError: Error, Equatable {
         switch self {
         case .cancelled: String(localized: "Authentication was cancelled.")
         case .failed: String(localized: "Authentication failed.")
-        case .biometryUnavailable: String(localized: "Face ID isn't available on this device.")
-        case .biometryNotEnrolled: String(localized: "Face ID isn't set up. Set it up in Settings, or use your passcode.")
-        case .biometryLockout: String(localized: "Face ID is locked after too many attempts. Use your passcode to continue.")
+        case .biometryUnavailable: String(localized: "\(Biometry.name) isn't available on this device.")
+        case .biometryNotEnrolled: String(localized: "\(Biometry.name) isn't set up. Set it up in Settings, or use your passcode.")
+        case .biometryLockout: String(localized: "\(Biometry.name) is locked after too many attempts. Use your passcode to continue.")
         case .passcodeNotSet: String(localized: "Set a device passcode in Settings to protect your documents.")
         case .other: String(localized: "Authentication isn't available right now.")
+        }
+    }
+}
+
+/// What this device calls its biometrics, for copy: Face ID, Touch ID (many iPads, iPhone SE) or Optic ID.
+enum Biometry {
+    private static let type: LABiometryType = {
+        let context = LAContext()
+        // `biometryType` is only set once a policy has been evaluated for availability.
+        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
+        return context.biometryType
+    }()
+
+    static var name: String {
+        switch type {
+        case .touchID: String(localized: "Touch ID")
+        case .opticID: String(localized: "Optic ID")
+        default: String(localized: "Face ID")
+        }
+    }
+
+    static var symbol: String {
+        switch type {
+        case .touchID: "touchid"
+        case .opticID: "opticid"
+        default: "faceid"
         }
     }
 }
