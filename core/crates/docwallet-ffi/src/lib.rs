@@ -7,7 +7,7 @@ use docwallet_core::model::{
 };
 use docwallet_core::{
     Date, DocumentCategory, DocumentTemplate, DocumentType, ExpiryStatus, FieldDefinition, FieldKind,
-    FieldSuggestion, MrzChecks, MrzFormat, MrzResult, Sensitivity, ValidationIssue,
+    FieldSuggestion, MrzChecks, MrzFormat, MrzResult, Sensitivity, TripValidity, ValidationIssue,
 };
 
 uniffi::setup_scaffolding!("docwallet_core");
@@ -105,6 +105,14 @@ pub enum ExpiryStatus {
     Valid { days_remaining: i64 },
     ExpiringSoon { days_remaining: i64 },
     Expired { days_ago: i64 },
+}
+
+#[uniffi::remote(Enum)]
+pub enum TripValidity {
+    NoExpiry,
+    ExpiredBeforeTrip,
+    ShortValidity { days_after_trip: i64 },
+    Valid { days_after_trip: i64 },
 }
 
 #[uniffi::remote(Enum)]
@@ -277,6 +285,15 @@ pub fn reminder_date(expiry: IsoDate, days_before: u32, today: IsoDate) -> Optio
 }
 
 #[uniffi::export]
+pub fn trip_validity(
+    document_type: DocumentType,
+    expiry: Option<IsoDate>,
+    trip_date: IsoDate,
+) -> TripValidity {
+    core::trip_validity(document_type, expiry, trip_date)
+}
+
+#[uniffi::export]
 pub fn parse_mrz(text: String, today: IsoDate) -> Option<MrzResult> {
     core::parse_mrz(&text, today)
 }
@@ -321,6 +338,19 @@ mod tests {
         assert_eq!(
             encode_wallet(ok).unwrap(),
             r#"{"schema_version":1,"people":[],"documents":[]}"#
+        );
+    }
+
+    #[test]
+    fn trip_validity_passes_through() {
+        let d = |s: &str| Date::parse_iso(s).unwrap();
+        assert_eq!(
+            trip_validity(DocumentType::Passport, Some(d("2026-05-01")), d("2026-03-01")),
+            TripValidity::ShortValidity { days_after_trip: 61 }
+        );
+        assert_eq!(
+            trip_validity(DocumentType::Visa, None, d("2026-03-01")),
+            TripValidity::NoExpiry
         );
     }
 }

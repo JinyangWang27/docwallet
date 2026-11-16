@@ -302,16 +302,43 @@ pub fn expiry_date_from_value(kind: FieldKind, value: &str) -> Option<Date> {
 }
 
 /// Card security codes must never be stored. Checks custom field labels.
+///
+/// Unambiguous terms are rejected anywhere in the label; generic ones ("security code", "CSC")
+/// only as the whole label, so e.g. "Social security code" stays allowed.
 pub fn is_forbidden_field_label(label: &str) -> bool {
     let compact: String = label
         .to_lowercase()
         .chars()
         .filter(|c| c.is_alphanumeric())
         .collect();
-    ["cvv", "cvc", "securitycode", "安全码", "校验码"]
+    [
+        "cvv",
+        "cvc",
+        "安全码",
+        "校验码",
+        "cardsecuritycode",
+        "cardverification",
+    ]
+    .iter()
+    .any(|t| compact.contains(t))
+        || ["securitycode", "csc", "cid", "cav2"].contains(&compact.as_str())
+}
+
+/// ISO 7064 MOD 11-2 check of an 18-character Chinese resident ID number: 17 digits and a
+/// check character (digit or `X`, either case). Checks the format and checksum only.
+pub fn cn_resident_id_valid(id: &str) -> bool {
+    const WEIGHTS: [u32; 17] = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
+    const CHECK: &[u8; 11] = b"10X98765432";
+    let b = id.as_bytes();
+    if b.len() != 18 || !b[..17].iter().all(u8::is_ascii_digit) {
+        return false;
+    }
+    let sum: u32 = b[..17]
         .iter()
-        .any(|t| compact.contains(t))
-        || ["csc", "cid", "cav2"].contains(&compact.as_str())
+        .zip(WEIGHTS)
+        .map(|(c, w)| u32::from(c - b'0') * w)
+        .sum();
+    b[17].to_ascii_uppercase() == CHECK[(sum % 11) as usize]
 }
 
 #[cfg(test)]
@@ -444,5 +471,43 @@ mod tests {
         for l in ["Notes", "PIN hint", "Incident number"] {
             assert!(!is_forbidden_field_label(l), "{l}");
         }
+    }
+
+    #[test]
+    fn security_code_is_forbidden_only_as_a_card_code() {
+        for l in [
+            "Security code",
+            "security-code",
+            "Card security code",
+            "Card verification value",
+            "CID",
+            "CAV2",
+            "校验码",
+        ] {
+            assert!(is_forbidden_field_label(l), "{l}");
+        }
+        for l in [
+            "Social Security code",
+            "Alarm security code",
+            "Security code hint",
+            "CSC office",
+            "Incident ID",
+        ] {
+            assert!(!is_forbidden_field_label(l), "{l}");
+        }
+    }
+
+    #[test]
+    fn cn_resident_id_checksum() {
+        // Synthetic: region 110101, born 1990-03-07, sequence 123.
+        assert!(cn_resident_id_valid("110101199003071233"));
+        assert!(!cn_resident_id_valid("110101199003071234"));
+        // Synthetic number whose check character is X, in either case.
+        assert!(cn_resident_id_valid("11010119900307125X"));
+        assert!(cn_resident_id_valid("11010119900307125x"));
+        assert!(!cn_resident_id_valid("110101199003071250"));
+        assert!(!cn_resident_id_valid("11010119900307123"), "too short");
+        assert!(!cn_resident_id_valid("1101011990030712333"), "too long");
+        assert!(!cn_resident_id_valid("11010119900307A233"), "non-digit body");
     }
 }

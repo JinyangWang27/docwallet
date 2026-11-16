@@ -62,6 +62,19 @@ impl Date {
         Date::from_days(self.to_days() + days)
     }
 
+    /// Same day `months` calendar months later (or earlier, if negative), clamped to the
+    /// length of the target month: 2024-01-31 plus one month is 2024-02-29.
+    pub fn add_months(self, months: i32) -> Date {
+        let total = i64::from(self.year) * 12 + i64::from(self.month) - 1 + i64::from(months);
+        let year = total.div_euclid(12) as i32;
+        let month = (total.rem_euclid(12) + 1) as u8;
+        Date {
+            year,
+            month,
+            day: self.day.min(days_in_month(year, month)),
+        }
+    }
+
     pub fn days_until(self, other: Date) -> i64 {
         other.to_days() - self.to_days()
     }
@@ -119,5 +132,19 @@ mod tests {
             Date::new(2024, 12, 31).unwrap().add_days(1),
             Date::new(2025, 1, 1).unwrap()
         );
+    }
+
+    #[test]
+    fn add_months_clamps_the_day() {
+        let d = |s: &str| Date::parse_iso(s).unwrap();
+        assert_eq!(d("2026-01-15").add_months(6), d("2026-07-15"));
+        assert_eq!(d("2026-08-31").add_months(6), d("2027-02-28"));
+        assert_eq!(d("2023-08-31").add_months(6), d("2024-02-29"));
+        assert_eq!(d("2024-01-31").add_months(1), d("2024-02-29"));
+        assert_eq!(d("2026-03-31").add_months(1), d("2026-04-30"));
+        assert_eq!(d("2026-12-01").add_months(1), d("2027-01-01"));
+        assert_eq!(d("2026-01-31").add_months(-2), d("2025-11-30"));
+        assert_eq!(d("2026-05-10").add_months(0), d("2026-05-10"));
+        assert_eq!(d("2026-05-10").add_months(-24), d("2024-05-10"));
     }
 }

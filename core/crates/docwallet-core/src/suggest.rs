@@ -4,7 +4,7 @@
 use crate::date::Date;
 use crate::mrz::{parse_mrz, MrzResult};
 use crate::template::{template, DocumentType, FieldKind};
-use crate::validate::{iban_length, iban_valid, luhn_valid, normalize};
+use crate::validate::{cn_resident_id_valid, iban_length, iban_valid, luhn_valid, normalize};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,6 +31,26 @@ pub fn suggest_fields(document_type: DocumentType, ocr_text: &str, today: Date) 
     if has("mrz") {
         if let Some(m) = parse_mrz(ocr_text, today) {
             push_mrz(&m, &mut push);
+        }
+    }
+    // Chinese resident ID card: after the MRZ (whose values win), before unverified labels.
+    if document_type == DocumentType::NationalId {
+        if let Some((number, birth)) = find_cn_resident_id(ocr_text, today) {
+            // The 17th digit is odd for men and even for women.
+            let sex = if (number.as_bytes()[16] - b'0') % 2 == 1 {
+                "M"
+            } else {
+                "F"
+            };
+            push("document_number", number, true);
+            push("date_of_birth", birth.to_string(), true);
+            push("sex", sex.into(), true);
+        }
+    }
+    if let Some((issue, expiry)) = find_validity_period(ocr_text) {
+        push("issue_date", issue.to_string(), false);
+        if let Some(expiry) = expiry {
+            push("expiry_date", expiry.to_string(), false);
         }
     }
     // After the MRZ, so checked values win; fills only what the MRZ lacks (or everything without one).
@@ -176,6 +196,71 @@ fn find_labelled_number(s: &str) -> Option<String> {
                 && w.chars().any(|c| c.is_ascii_digit())
         })
         .map(str::to_uppercase)
+}
+
+/// First whole-token Chinese resident ID number (17 digits and a check digit or `X`) with a valid
+/// MOD 11-2 check character and a real birth date (digits 7..14, `YYYYMMDD`) not after `today`.
+/// Returns the number (with an uppercase `X`) and the birth date.
+fn find_cn_resident_id(text: &str, today: Date) -> Option<(String, Date)> {
+    let b = text.as_bytes();
+    let starts = (0..b.len()).filter(|&i| b[i].is_ascii_digit() && (i == 0 || !b[i - 1].is_ascii_digit()));
+    starts.into_iter().find_map(|i| {
+        let digits = b[i..].iter().take_while(|c| c.is_ascii_digit()).count();
+        let end = match digits {
+            18 => i + 18,
+            17 if matches!(b.get(i + 17), Some(b'X' | b'x')) => i + 18,
+            _ => return None,
+        };
+        // Whole tokens only: a checksum-valid stretch inside a longer run of letters and digits
+        // ("…1233X", "AB1101…") is not an ID number.
+        let inside_token =
+            (i > 0 && b[i - 1].is_ascii_alphanumeric()) || b.get(end).is_some_and(u8::is_ascii_alphanumeric);
+        if inside_token {
+            return None;
+        }
+        let number = text[i..end].to_ascii_uppercase();
+        if !cn_resident_id_valid(&number) {
+            return None;
+        }
+        let birth = Date::new(
+            number[6..10].parse().ok()?,
+            number[10..12].parse().ok()?,
+            number[12..14].parse().ok()?,
+        )?;
+        (birth <= today).then_some((number, birth))
+    })
+}
+
+/// `YYYY.MM.DD` at the start of `s` (not followed by another digit), and the rest of `s`.
+fn parse_dotted_date(s: &str) -> Option<(Date, &str)> {
+    let b = s.as_bytes();
+    let shape = b.len() >= 10
+        && b[4] == b'.'
+        && b[7] == b'.'
+        && [0, 1, 2, 3, 5, 6, 8, 9].iter().all(|&j| b[j].is_ascii_digit())
+        && !b.get(10).is_some_and(u8::is_ascii_digit);
+    if !shape {
+        return None;
+    }
+    let date = Date::new(
+        s[0..4].parse().ok()?,
+        s[5..7].parse().ok()?,
+        s[8..10].parse().ok()?,
+    )?;
+    Some((date, &s[10..]))
+}
+
+/// Validity period as printed on the back of a Chinese resident ID card:
+/// `YYYY.MM.DD-YYYY.MM.DD` (dash, en dash or em dash, optional spaces). The end may be text
+/// ("long-term"), in which case only the start is returned.
+fn find_validity_period(text: &str) -> Option<(Date, Option<Date>)> {
+    let b = text.as_bytes();
+    let starts = (0..b.len()).filter(|&i| b[i].is_ascii_digit() && (i == 0 || !b[i - 1].is_ascii_digit()));
+    starts.into_iter().find_map(|i| {
+        let (issue, rest) = parse_dotted_date(&text[i..])?;
+        let rest = rest.trim_start().strip_prefix(['-', '–', '—'])?.trim_start();
+        Some((issue, parse_dotted_date(rest).map(|(expiry, _)| expiry)))
+    })
 }
 
 fn find_iban(text: &str) -> Option<String> {
@@ -405,5 +490,112 @@ mod tests {
     fn nothing_for_irrelevant_text() {
         assert!(suggest_fields(DocumentType::BankCard, "hello 12/31/2030", today()).is_empty());
         assert!(suggest_fields(DocumentType::BirthCertificate, "P<UTO", today()).is_empty());
+    }
+
+    /// Synthetic resident ID number: region 110101, the given birth date and sequence, plus
+    /// the computed MOD 11-2 check character.
+    fn cn_id(birth: &str, sequence: &str) -> String {
+        let body = format!("110101{birth}{sequence}");
+        let weights = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
+        let sum: u32 = body
+            .bytes()
+            .zip(weights)
+            .map(|(c, w)| u32::from(c - b'0') * w)
+            .sum();
+        let check = b"10X98765432"[(sum % 11) as usize] as char;
+        format!("{body}{check}")
+    }
+
+    #[test]
+    fn cn_resident_id_front() {
+        let id = cn_id("19900307", "123");
+        assert_eq!(id, "110101199003071233");
+        let ocr = format!("SAMPLE NAME\n1990 3 7\n{id}\n");
+        let s = suggest_fields(DocumentType::NationalId, &ocr, today());
+        let get = |k: &str| s.iter().find(|x| x.key == k).cloned().unwrap();
+        assert_eq!(get("document_number").value, id);
+        assert!(get("document_number").verified);
+        assert_eq!(get("date_of_birth").value, "1990-03-07");
+        assert!(get("date_of_birth").verified);
+        assert_eq!(get("sex").value, "M");
+        assert!(get("sex").verified);
+
+        // Even 17th digit; lowercase check `x` is suggested uppercase.
+        let id = cn_id("19900307", "168");
+        assert_eq!(id, "11010119900307168X");
+        let s = suggest_fields(DocumentType::NationalId, &id.to_lowercase(), today());
+        let get = |k: &str| s.iter().find(|x| x.key == k).cloned().unwrap();
+        assert_eq!(get("document_number").value, "11010119900307168X");
+        assert_eq!(get("sex").value, "F");
+    }
+
+    #[test]
+    fn cn_resident_id_rejections() {
+        let id = cn_id("19900307", "123");
+        let none = |ocr: &str| {
+            let s = suggest_fields(DocumentType::NationalId, ocr, today());
+            assert!(s.iter().all(|x| x.key != "document_number"), "{ocr}: {s:?}");
+        };
+        none("110101199003071234"); // wrong check digit
+        none(&format!("9{id}")); // part of a longer digit run
+        none(&format!("{id}5"));
+        none(&format!("{}X5", &id[..17]));
+        none(&format!("{id}X")); // a longer token whose first 18 characters pass the checksum
+        none(&format!("{id}A"));
+        none(&format!("AB{id}"));
+        none(&format!("x{id}"));
+        none(&cn_id("19900230", "123")); // 30 February
+        none(&cn_id("20270101", "123")); // born after today
+        assert!(find_cn_resident_id(&format!("No. {id}."), today()).is_some());
+        // Only for national ID cards.
+        let s = suggest_fields(DocumentType::DrivingLicence, &id, today());
+        assert!(s.is_empty(), "{s:?}");
+    }
+
+    #[test]
+    fn cn_validity_period() {
+        let s = suggest_fields(DocumentType::NationalId, "2016.03.07-2036.03.07", today());
+        let get = |k: &str| s.iter().find(|x| x.key == k).cloned().unwrap();
+        assert_eq!(get("issue_date").value, "2016-03-07");
+        assert_eq!(get("expiry_date").value, "2036-03-07");
+        assert!(s.iter().all(|x| !x.verified));
+
+        for ocr in [
+            "2016.03.07 – 2036.03.07",
+            "x 2016.03.07—2036.03.07 y",
+            "2016.03.07 -2036.03.07",
+        ] {
+            assert_eq!(
+                find_validity_period(ocr),
+                Some((Date::new(2016, 3, 7).unwrap(), Date::new(2036, 3, 7))),
+                "{ocr}"
+            );
+        }
+        // Long-term card: the end is text.
+        let s = suggest_fields(DocumentType::NationalId, "2016.03.07-Long-term", today());
+        assert_eq!(s.len(), 1);
+        assert_eq!(
+            (s[0].key.as_str(), s[0].value.as_str()),
+            ("issue_date", "2016-03-07")
+        );
+        // No separator, impossible dates, or a longer digit run: nothing.
+        assert_eq!(find_validity_period("2016.03.07 2036.03.07"), None);
+        assert_eq!(find_validity_period("2016.02.30-2036.02.28"), None);
+        assert_eq!(find_validity_period("12016.03.07-2036.03.07"), None);
+        assert_eq!(
+            find_validity_period("2016.03.07-2036.02.30"),
+            Some((Date::new(2016, 3, 7).unwrap(), None))
+        );
+    }
+
+    #[test]
+    fn mrz_values_win_over_cn_resident_id() {
+        let id = cn_id("19900307", "123");
+        let ocr = format!("{id}\nI<UTOD231458907<<<<<<<<<<<<<<<\n7408122F1204159UTO<<<<<<<<<<<6\nERIKSSON<<ANNA<MARIA<<<<<<<<<<");
+        let s = suggest_fields(DocumentType::NationalId, &ocr, today());
+        let get = |k: &str| s.iter().find(|x| x.key == k).cloned().unwrap();
+        assert_eq!(get("document_number").value, "D23145890");
+        assert_eq!(get("date_of_birth").value, "1974-08-12");
+        assert_eq!(get("sex").value, "F");
     }
 }
