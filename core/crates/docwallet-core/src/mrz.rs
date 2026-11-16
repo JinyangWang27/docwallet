@@ -93,6 +93,22 @@ fn repair_digits(s: &str) -> String {
         .collect()
 }
 
+/// The reverse confusion, only applied where the spec allows letters and fillers but never digits
+/// (document code, country codes, names): "UT0" is "UTO".
+fn repair_letters(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            '0' => 'O',
+            '1' => 'I',
+            '2' => 'Z',
+            '5' => 'S',
+            '6' => 'G',
+            '8' => 'B',
+            other => other,
+        })
+        .collect()
+}
+
 fn text(s: &str) -> String {
     s.trim_end_matches('<').replace('<', " ").trim().to_string()
 }
@@ -119,20 +135,34 @@ fn yymmdd(s: &str, birth: bool, today: Date) -> Option<Date> {
 
 fn names(s: &str) -> (String, String) {
     let s = s.trim_end_matches('<');
-    match s.split_once("<<") {
-        Some((surname, given)) => (text(surname), text(given)),
-        None => (text(s), String::new()),
+    if let Some((surname, given)) = s.split_once("<<") {
+        return (text(surname), text(given));
     }
+    // OCR reads a "<<" after a narrow letter as "K<" ("ROSSI<<BIANCA" becomes "ROSSIK<BIANCA"). A name
+    // field without any "<<" is otherwise a single name, which is rare, so prefer the split.
+    match s.split_once("K<") {
+        Some((surname, given)) if !surname.is_empty() && !given.is_empty() => (text(surname), text(given)),
+        _ => (text(s), String::new()),
+    }
+}
+
+fn repaired(line: &str, ranges: &[std::ops::Range<usize>], repair: fn(&str) -> String) -> String {
+    let mut out: Vec<char> = line.chars().collect();
+    for r in ranges {
+        let fixed: Vec<char> = repair(&line[r.clone()]).chars().collect();
+        out[r.clone()].copy_from_slice(&fixed);
+    }
+    out.into_iter().collect()
 }
 
 /// Repairs digit-only positions (given as ranges) of a line in place.
 fn with_digits(line: &str, ranges: &[std::ops::Range<usize>]) -> String {
-    let mut out: Vec<char> = line.chars().collect();
-    for r in ranges {
-        let fixed: Vec<char> = repair_digits(&line[r.clone()]).chars().collect();
-        out[r.clone()].copy_from_slice(&fixed);
-    }
-    out.into_iter().collect()
+    repaired(line, ranges, repair_digits)
+}
+
+/// Repairs letter-only positions (given as ranges) of a line in place.
+fn with_letters(line: &str, ranges: &[std::ops::Range<usize>]) -> String {
+    repaired(line, ranges, repair_letters)
 }
 
 fn parse_lines(format: MrzFormat, lines: &[String], today: Date) -> MrzResult {
@@ -144,15 +174,23 @@ fn parse_lines(format: MrzFormat, lines: &[String], today: Date) -> MrzResult {
         composite: false,
     };
     let (code, country, number, nationality, birth, sex, expiry, optional, name_field);
+    // The lines as read, with the repairs below applied: what `raw` reports.
+    let repaired_lines: Vec<String>;
     match format {
         MrzFormat::Td3 | MrzFormat::Td2 => {
-            let l1 = &lines[0];
-            let len = l1.len();
+            let len = lines[0].len();
+            // Line 1 is document code, issuing country and names: letters and fillers throughout.
+            let l1 = with_letters(&lines[0], std::slice::from_ref(&(0..len)));
+            let l1 = &l1;
             let mut digit_ranges = vec![9..10, 13..20, 21..28, len - 1..len];
             if format == MrzFormat::Td3 {
                 digit_ranges.push(42..43);
             }
-            let l2 = with_digits(&lines[1], &digit_ranges);
+            // Nationality (10..13) is not covered by any check digit.
+            let l2 = with_letters(
+                &with_digits(&lines[1], &digit_ranges),
+                std::slice::from_ref(&(10..13)),
+            );
             let l2 = l2.as_str();
             checks.document_number = check(&l2[0..9], l2.as_bytes()[9] as char);
             checks.birth_date = check(&l2[13..19], l2.as_bytes()[19] as char);
@@ -176,14 +214,20 @@ fn parse_lines(format: MrzFormat, lines: &[String], today: Date) -> MrzResult {
             // TD3: optional 28..42 + its check digit at 42; TD2: optional 28..35.
             let optional_end = if format == MrzFormat::Td3 { 42 } else { 35 };
             optional = text(&l2[28..optional_end]);
+            repaired_lines = vec![l1.clone(), l2.to_string()];
         }
         MrzFormat::Td1 => {
             // Index 14 is the document-number check digit (or '<' for long numbers, left unchanged).
-            let mut l1 = lines[0].clone();
+            // Document code and issuing country (0..5) are letters; so are nationality and the name line.
+            let mut l1 = with_letters(&lines[0], std::slice::from_ref(&(0..5)));
             l1.replace_range(14..15, &repair_digits(&lines[0][14..15]));
             let l1 = &l1;
-            let l2 = with_digits(&lines[1], &[0..7, 8..15, 29..30]);
+            let l2 = with_letters(
+                &with_digits(&lines[1], &[0..7, 8..15, 29..30]),
+                std::slice::from_ref(&(15..18)),
+            );
             let l2 = l2.as_str();
+            let l3 = repair_letters(&lines[2]);
             let mut doc = l1[5..14].to_string();
             let mut doc_check = l1.as_bytes()[14] as char;
             let mut opt1 = l1[15..30].to_string();
@@ -213,7 +257,8 @@ fn parse_lines(format: MrzFormat, lines: &[String], today: Date) -> MrzResult {
                 .filter(|s| !s.is_empty())
                 .collect::<Vec<_>>()
                 .join(" ");
-            name_field = lines[2].clone();
+            repaired_lines = vec![l1.clone(), l2.to_string(), l3.clone()];
+            name_field = l3;
         }
     }
     let (surname, given_names) = names(&name_field);
@@ -236,7 +281,7 @@ fn parse_lines(format: MrzFormat, lines: &[String], today: Date) -> MrzResult {
         optional_data: optional,
         checks,
         valid,
-        raw: lines.join("\n"),
+        raw: repaired_lines.join("\n"),
     }
 }
 
@@ -369,6 +414,52 @@ mod tests {
         assert_eq!(r.document_number, "L898902C3");
         assert_eq!(r.birth_date, Date::new(1974, 8, 12));
         assert!(r.checks.expiry_date, "O in the date is repaired to 0");
+        assert_eq!(r.nationality, "UTO", "0 in the nationality is repaired to O");
+    }
+
+    #[test]
+    fn name_separator_misread_as_k() {
+        let r = parse_mrz(&TD1.replace("ERIKSSON<<ANNA", "ERIKSSONK<ANNA"), today()).unwrap();
+        assert_eq!(
+            (r.surname.as_str(), r.given_names.as_str()),
+            ("ERIKSSON", "ANNA MARIA")
+        );
+        // A real K before a single filler is part of the name when the separator is there.
+        assert_eq!(
+            names("VAN<DIJK<<MARK<JAN"),
+            ("VAN DIJK".into(), "MARK JAN".into())
+        );
+        assert_eq!(names("ERIK<<<<"), ("ERIK".into(), String::new()));
+    }
+
+    #[test]
+    fn digits_read_in_letter_only_fields_are_repaired() {
+        // Country codes, document code and names never contain digits; no check digit covers them.
+        let ocr = TD3
+            .replace("P<UTOERIKSSON", "P<UT0ER1KSS0N")
+            .replace("6UTO7408122", "6UT07408122");
+        let r = parse_mrz(&ocr, today()).unwrap();
+        assert!(r.valid, "{:?}", r.checks);
+        assert_eq!(r.issuing_country, "UTO");
+        assert_eq!(r.nationality, "UTO");
+        assert_eq!(r.surname, "ERIKSSON");
+        assert_eq!(r.raw, TD3, "a zone reported as verified is the repaired one");
+
+        let ocr = TD1
+            .replace("I<UTOD23145890", "1<UT0D23145890")
+            .replace("9UTO<<", "9UT0<<")
+            .replace("ERIKSSON<<ANNA", "ER1KSS0N<<ANNA");
+        let r = parse_mrz(&ocr, today()).unwrap();
+        assert!(r.valid, "{:?}", r.checks);
+        assert_eq!(r.document_code, "I");
+        assert_eq!(r.issuing_country, "UTO");
+        assert_eq!(r.nationality, "UTO");
+        assert_eq!(r.surname, "ERIKSSON");
+        assert_eq!(
+            r.document_number, "D23145890",
+            "digits in the number are left alone"
+        );
+        assert_eq!(r.raw, TD1);
     }
 
     #[test]

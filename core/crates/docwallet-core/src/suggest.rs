@@ -55,6 +55,9 @@ pub fn suggest_fields(document_type: DocumentType, ocr_text: &str, today: Date) 
     }
     // After the MRZ, so checked values win; fills only what the MRZ lacks (or everything without one).
     push_labelled(ocr_text, &mut push);
+    if document_type == DocumentType::DrivingLicence {
+        push_numbered_licence_fields(ocr_text, &mut push);
+    }
     if has("iban") {
         if let Some(iban) = find_iban(ocr_text) {
             push("iban", iban, true);
@@ -98,13 +101,65 @@ fn push_mrz(m: &MrzResult, push: &mut impl FnMut(&str, String, bool)) {
     push("mrz", m.raw.clone(), m.valid);
 }
 
-/// Lowercase labels per field, for documents (or fields) without an MRZ.
+/// Lowercase, unaccented labels per field, for documents (or fields) without an MRZ. English first, then
+/// what the same field is called on German, French, Spanish, Italian, Dutch and Portuguese documents.
+/// Labels of up to four letters ("dob", "exp") only count as whole words.
 const LABELS: [(&str, &[&str]); 4] = [
-    ("date_of_birth", &["date of birth", "birth date", "geboortedatum"]),
-    ("issue_date", &["issue date", "issuing date", "date of issue"]),
+    (
+        "date_of_birth",
+        &[
+            "date of birth",
+            "birth date",
+            "dob",
+            "geburtsdatum",
+            "geburtstag",
+            "date de naissance",
+            "fecha de nacimiento",
+            "data di nascita",
+            "data de nascimento",
+            "geboortedatum",
+        ],
+    ),
+    (
+        "issue_date",
+        &[
+            "issue date",
+            "issuing date",
+            "date of issue",
+            "issued",
+            "iss",
+            "ausstellungsdatum",
+            "ausgestellt am",
+            "date de delivrance",
+            "fecha de expedicion",
+            "data di rilascio",
+            "data de emissao",
+            "datum van afgifte",
+            "afgiftedatum",
+        ],
+    ),
     (
         "expiry_date",
-        &["expiry date", "date of expiry", "card expiry", "valid until"],
+        &[
+            "expiry date",
+            "date of expiry",
+            "expiration date",
+            "card expiry",
+            "valid until",
+            "expires",
+            "exp",
+            "gultig bis",
+            "ablaufdatum",
+            "date d'expiration",
+            "date de fin de validite",
+            "valable jusqu'au",
+            "fecha de caducidad",
+            "valido hasta",
+            "data di scadenza",
+            "scadenza",
+            "data de validade",
+            "geldig tot",
+        ],
     ),
     (
         "document_number",
@@ -112,16 +167,47 @@ const LABELS: [(&str, &[&str]); 4] = [
     ),
 ];
 
+/// Lowercase without the accents of western European labels, so "Gültig bis" and OCR's "Gultig bis"
+/// (accents are often lost) both read "gultig bis". Typographic apostrophes become plain ones.
+fn fold_label_text(line: &str) -> String {
+    line.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+            'ç' => 'c',
+            'è' | 'é' | 'ê' | 'ë' => 'e',
+            'ì' | 'í' | 'î' | 'ï' => 'i',
+            'ñ' => 'n',
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' => 'o',
+            'ù' | 'ú' | 'û' | 'ü' => 'u',
+            '’' | '‘' | '`' | '´' => '\'',
+            other => other,
+        })
+        .collect()
+}
+
+/// Positions where `label` occurs in `line`. Short labels must stand alone as a word: "exp" is not a
+/// label inside "expedition", nor "iss" inside "permission".
+fn label_positions<'a>(line: &'a str, label: &'a str) -> impl Iterator<Item = usize> + 'a {
+    let b = line.as_bytes();
+    line.match_indices(label).map(|(p, _)| p).filter(move |&p| {
+        let end = p + label.len();
+        label.len() > 4
+            || ((p == 0 || !b[p - 1].is_ascii_alphanumeric())
+                && !b.get(end).is_some_and(u8::is_ascii_alphanumeric))
+    })
+}
+
 /// Values printed after a label on the same line, or on a label-free line below ("Expiry Date 15-10-2027").
 /// Never verified: nothing checks them.
 fn push_labelled(text: &str, push: &mut impl FnMut(&str, String, bool)) {
-    let lines: Vec<String> = text.lines().map(str::to_lowercase).collect();
+    let lines: Vec<String> = text.lines().map(fold_label_text).collect();
     // Where each known label starts, with its field.
     let labels_in = |line: &str| -> Vec<(&str, usize)> {
         LABELS
             .iter()
             .flat_map(|(key, labels)| labels.iter().map(move |l| (*key, l)))
-            .flat_map(|(key, l)| line.match_indices(l).map(move |(p, _)| (key, p)))
+            .flat_map(|(key, l)| label_positions(line, l).map(move |p| (key, p)))
             .collect()
     };
     for (key, labels) in LABELS {
@@ -135,7 +221,7 @@ fn push_labelled(text: &str, push: &mut impl FnMut(&str, String, bool)) {
         let value = lines.iter().enumerate().find_map(|(i, line)| {
             let end = labels
                 .iter()
-                .filter_map(|l| line.find(l).map(|p| p + l.len()))
+                .filter_map(|l| label_positions(line, l).next().map(|p| p + l.len()))
                 .min()?;
             // Labels of other fields bound the value ("Geboortedatum/Date of Birth" is one field).
             let others: Vec<usize> = labels_in(line)
@@ -163,7 +249,45 @@ fn push_labelled(text: &str, push: &mut impl FnMut(&str, String, bool)) {
     }
 }
 
-/// First `D[D] sep M[M] sep YYYY` date (sep: - . / or space), as ISO. Day first unless the
+/// Driving licences in the EU/EEA and UK layout print no words, only field numbers: `3.` date (and
+/// place) of birth, `4a.` date of issue, `4b.` date of expiry, `5.` licence number. A tag counts when it
+/// ends in a dot or starts the line; its value runs to the next tag. Never verified.
+fn push_numbered_licence_fields(text: &str, push: &mut impl FnMut(&str, String, bool)) {
+    let is_tag = |w: &str| {
+        let t = w.trim_end_matches('.');
+        (1..=2).contains(&t.len())
+            && t.starts_with(|c: char| c.is_ascii_digit())
+            && t.chars().skip(1).all(|c| ('a'..='d').contains(&c))
+    };
+    for line in text.lines() {
+        let line = line.to_lowercase();
+        let words: Vec<&str> = line.split_whitespace().collect();
+        for (i, word) in words.iter().enumerate() {
+            if !is_tag(word) || !(word.ends_with('.') || i == 0) {
+                continue;
+            }
+            let value: Vec<&str> = words[i + 1..]
+                .iter()
+                .take_while(|w| !(is_tag(w) && w.ends_with('.')))
+                .copied()
+                .collect();
+            let value = value.join(" ");
+            match word.trim_end_matches('.') {
+                "3" => push("date_of_birth", find_date(&value).unwrap_or_default(), false),
+                "4a" => push("issue_date", find_date(&value).unwrap_or_default(), false),
+                "4b" => push("expiry_date", find_date(&value).unwrap_or_default(), false),
+                "5" => push(
+                    "document_number",
+                    find_labelled_number(&value).unwrap_or_default(),
+                    false,
+                ),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// First `D[D] sep M[M] sep YYYY` date (sep: - . / or space, or the `|` OCR makes of a slash), as ISO. Day first unless the
 /// second number can only be a day (e.g. US 10/15/2027). Impossible dates are skipped.
 fn find_date(s: &str) -> Option<String> {
     let b = s.as_bytes();
@@ -171,7 +295,7 @@ fn find_date(s: &str) -> Option<String> {
         b.get(i..)
             .map_or(0, |r| r.iter().take_while(|c| c.is_ascii_digit()).count())
     };
-    let sep = |i: usize| b.get(i).is_some_and(|c| b"-./ ".contains(c));
+    let sep = |i: usize| b.get(i).is_some_and(|c| b"-./ |".contains(c));
     let starts = (0..b.len()).filter(|&i| b[i].is_ascii_digit() && (i == 0 || !b[i - 1].is_ascii_digit()));
     starts.into_iter().find_map(|i| {
         let (n1, j) = (digits(i), i + digits(i));
@@ -484,6 +608,60 @@ mod tests {
         assert_eq!(get("date_of_birth").value, "1974-08-12");
         assert!(get("date_of_birth").verified);
         assert_eq!(get("issue_date").value, "2020-03-02", "fills what the MRZ lacks");
+    }
+
+    #[test]
+    fn labels_in_other_languages_and_without_accents() {
+        let get = |ocr: &str, key: &str| {
+            suggest_fields(DocumentType::InsuranceCard, ocr, today())
+                .into_iter()
+                .find(|x| x.key == key)
+                .map(|x| x.value)
+        };
+        for (ocr, key, value) in [
+            ("Geburtsdatum 12.08.1964", "date_of_birth", "1964-08-12"),
+            ("Gültig bis 31.12.2027", "expiry_date", "2027-12-31"),
+            ("GULTIG BIS 31.12.2027", "expiry_date", "2027-12-31"),
+            ("Date de naissance 12/08/1964", "date_of_birth", "1964-08-12"),
+            ("Date d’expiration 31/12/2027", "expiry_date", "2027-12-31"),
+            ("Fecha de caducidad 31-12-2027", "expiry_date", "2027-12-31"),
+            ("Válido hasta 31 12 2027", "expiry_date", "2027-12-31"),
+            ("Data di nascita 12.08.1964", "date_of_birth", "1964-08-12"),
+            ("Scadenza 31.12.2027", "expiry_date", "2027-12-31"),
+            ("Geldig tot 31-12-2027", "expiry_date", "2027-12-31"),
+            ("Data de validade 31/12/2027", "expiry_date", "2027-12-31"),
+            ("Data de validade 31/12|2027", "expiry_date", "2027-12-31"),
+            ("Data de nascimento 12/08/1964", "date_of_birth", "1964-08-12"),
+            ("DOB 08/31/1990", "date_of_birth", "1990-08-31"),
+            ("EXP 08/31/2029", "expiry_date", "2029-08-31"),
+        ] {
+            assert_eq!(get(ocr, key).as_deref(), Some(value), "{ocr}");
+        }
+        // Short labels are whole words only.
+        assert_eq!(get("Expedition 31.12.2027", "expiry_date"), None);
+        assert_eq!(get("Permission 31.12.2027", "issue_date"), None);
+    }
+
+    #[test]
+    fn numbered_fields_of_an_eu_driving_licence() {
+        let ocr = "FÜHRERSCHEIN\n1. MUSTERMANN\n2. ERIKA\n3. 12.08.1964 BERLIN\n4a. 22.01.2014 4c. LANDRATSAMT\n4b. 21.01.2029\n5. B072RRE2I55\n9. B";
+        let s = suggest_fields(DocumentType::DrivingLicence, ocr, today());
+        let get = |k: &str| s.iter().find(|x| x.key == k).map(|x| x.value.clone());
+        assert_eq!(get("date_of_birth").as_deref(), Some("1964-08-12"));
+        assert_eq!(get("issue_date").as_deref(), Some("2014-01-22"));
+        assert_eq!(get("expiry_date").as_deref(), Some("2029-01-21"));
+        assert_eq!(get("document_number").as_deref(), Some("B072RRE2I55"));
+        assert!(s.iter().all(|x| !x.verified));
+
+        // A bare number inside other text is not a field tag, and other documents have no such fields.
+        let s = suggest_fields(
+            DocumentType::DrivingLicence,
+            "Main Street 5 12345 Utopia City",
+            today(),
+        );
+        assert!(s.is_empty(), "{s:?}");
+        let s = suggest_fields(DocumentType::Other, "4b. 21.01.2029\n5. B072RRE2I55", today());
+        assert!(s.is_empty(), "{s:?}");
     }
 
     #[test]
