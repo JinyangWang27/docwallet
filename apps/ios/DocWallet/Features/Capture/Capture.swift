@@ -54,6 +54,18 @@ enum OCRService {
         }.value
     }
 
+    /// The whole scan step behind "Suggest Details from Scan": recognise each attachment, refuse to mix
+    /// different cards, then let the core suggest fields for the document type.
+    static func suggestions(
+        from attachments: [DraftAttachment], for type: DocumentType, today: IsoDate
+    ) async -> SuggestionResult {
+        let texts = await recognizeText(in: attachments)
+        let text = texts.joined(separator: "\n")
+        let differentCards = containsDifferentCards(texts, today: today)
+        let suggestions = differentCards ? [] : suggestFields(documentType: type, ocrText: text, today: today)
+        return SuggestionResult(suggestions: suggestions, foundText: !text.isEmpty, differentCards: differentCards)
+    }
+
     /// True when attachments hold verified MRZs of different cards, so suggestions would mix them up.
     static func containsDifferentCards(_ texts: [String], today: IsoDate) -> Bool {
         let cards = texts.compactMap { parseMrz(text: $0, today: today) }

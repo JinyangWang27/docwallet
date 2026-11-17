@@ -277,12 +277,9 @@ struct DocumentEditorView: View {
         recognizing = true
         let attachments = draft.attachments.filter { $0.newData != nil }
         Task {
-            let texts = await OCRService.recognizeText(in: attachments)
-            let text = texts.joined(separator: "\n")
-            let differentCards = OCRService.containsDifferentCards(texts, today: ISODay.today)
-            let suggestions = differentCards ? [] : suggestFields(documentType: draft.type, ocrText: text, today: ISODay.today)
+            let result = await OCRService.suggestions(from: attachments, for: draft.type, today: ISODay.today)
             recognizing = false
-            suggestionResult = SuggestionResult(suggestions: suggestions, foundText: !text.isEmpty, differentCards: differentCards)
+            suggestionResult = result
         }
     }
 
