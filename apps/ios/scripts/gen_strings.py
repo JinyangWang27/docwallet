@@ -8,8 +8,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 keys = set()
 for f in glob.glob(os.path.join(ROOT, "build/DerivedData/Build/Intermediates.noindex/DocWallet.build/"
                                       "Debug-iphonesimulator/DocWallet.build/Objects-normal/*/*.stringsdata")):
-    for entries in json.load(open(f)).get("tables", {}).values():
-        keys |= {e["key"] for e in entries}
+    # Only the Localizable table; InfoPlist.xcstrings (localized app name) is maintained by hand.
+    keys |= {e["key"] for e in json.load(open(f)).get("tables", {}).get("Localizable", [])}
 if not keys:
     sys.exit("no extracted strings found; build for the simulator with -derivedDataPath build/DerivedData first")
 
@@ -97,13 +97,13 @@ ZH = {
     "Details and attachments are encrypted on this device with a key that never leaves it.": "详细信息和附件在本设备上加密，密钥永远不会离开本设备。",
     "Discard Changes": "放弃更改",
     "Discard changes?": "放弃更改？",
-    "DocWallet": "DocWallet",
-    "DocWallet Couldn't Open Its Data": "DocWallet 无法打开数据",
-    "DocWallet can't read its encryption key right now. Make sure the device is unlocked, then try again.": "DocWallet 当前无法读取加密密钥。请确认设备已解锁后重试。",
-    "DocWallet isn't included in iCloud or device backups. Export an encrypted backup regularly and keep the password safe — without it the backup can't be opened.": "DocWallet 的数据不包含在 iCloud 或设备备份中。请定期导出加密备份并妥善保管密码，没有密码将无法打开备份。",
-    "DocWallet's encryption key is no longer in this device's Keychain, so your saved documents can't be decrypted. This can happen after the device was reset or restored. Nothing has been deleted.": "DocWallet 的加密密钥已不在本设备的钥匙串中，因此无法解密已保存的证件。这可能发生在设备重置或恢复之后。没有删除任何数据。",
+    "DocWallet": "卡包",
+    "DocWallet Couldn't Open Its Data": "卡包无法打开数据",
+    "DocWallet can't read its encryption key right now. Make sure the device is unlocked, then try again.": "卡包当前无法读取加密密钥。请确认设备已解锁后重试。",
+    "DocWallet isn't included in iCloud or device backups. Export an encrypted backup regularly and keep the password safe — without it the backup can't be opened.": "卡包的数据不包含在 iCloud 或设备备份中。请定期导出加密备份并妥善保管密码，没有密码将无法打开备份。",
+    "DocWallet's encryption key is no longer in this device's Keychain, so your saved documents can't be decrypted. This can happen after the device was reset or restored. Nothing has been deleted.": "卡包的加密密钥已不在本设备的钥匙串中，因此无法解密已保存的证件。这可能发生在设备重置或恢复之后。没有删除任何数据。",
     "Document expiring soon": "证件即将到期",
-    "Documents in DocWallet are reference copies, not official digital identities.": "DocWallet 中的证件仅为参考副本，不是官方数字身份。",
+    "Documents in DocWallet are reference copies, not official digital identities.": "卡包中的证件仅为参考副本，不是官方数字身份。",
     "Done": "完成",
     "Driving": "驾驶",
     "Driving Licence": "驾驶证",
@@ -116,7 +116,7 @@ ZH = {
     "Erase All Data": "抹掉所有数据",
     "Erase All Data and Start Over": "抹掉所有数据并重新开始",
     "Erase Everything": "全部抹掉",
-    "Erase all DocWallet data?": "抹掉所有 DocWallet 数据？",
+    "Erase all DocWallet data?": "抹掉所有卡包数据？",
     "Every document belongs to a person. Add family members to keep their documents apart.": "每份证件都属于一位成员。添加家庭成员以分开管理他们的证件。",
     "Expired": "已过期",
     "Expires today": "今天到期",
@@ -179,7 +179,7 @@ ZH = {
     "Moves the other person's documents here and keeps their name as another name.": "将另一位成员的证件移到这里，并保留其姓名作为其他名称。",
     "Other Names": "其他名称",
     "Their %lld documents move to %@, and %@ is removed from People.": "%3$@ 的 %1$lld 份证件将移到 %2$@，%3$@ 将从成员中移除。",
-    "People and documents from the backup are added. Anything already in DocWallet is kept as it is.": "备份中的成员和证件将被添加，DocWallet 中已有的内容保持不变。",
+    "People and documents from the backup are added. Anything already in DocWallet is kept as it is.": "备份中的成员和证件将被添加，卡包中已有的内容保持不变。",
     "Pick Date": "选择日期",
     "Protected": "已保护",
     "Recently added": "最近添加",
@@ -211,13 +211,13 @@ ZH = {
     "Suggested Details": "识别出的信息",
     "These attachments contain more than one card. Remove the ones that don't belong to this document, then try again.": "这些附件包含不止一张证件。请移除不属于此证件的附件，然后重试。",
     "Text was found, but nothing matched this document type. Enter the details manually.": "找到了文字，但没有与此证件类型匹配的信息。请手动输入。",
-    "The backup couldn't be fully restored. Data already in DocWallet wasn't changed.": "备份未能完全恢复。DocWallet 中已有的数据未被更改。",
+    "The backup couldn't be fully restored. Data already in DocWallet wasn't changed.": "备份未能完全恢复。卡包中已有的数据未被更改。",
     "The document couldn't be saved. Nothing was changed.": "无法保存证件。没有任何更改。",
     "The document, its details and its attachments will be removed from this device.": "该证件及其信息和附件将从本设备中删除。",
     "The encrypted documents can't be recovered without their key. You can restore from an encrypted backup afterwards.": "没有密钥无法恢复已加密的证件。之后你可以从加密备份中恢复。",
     "The encryption key for this data is missing, so it can't be decrypted.": "此数据的加密密钥缺失，无法解密。",
     "This also deletes their %lld documents and attachments from this device.": "这也会从本设备删除其 %lld 份证件及附件。",
-    "This file isn't a DocWallet backup this version can read.": "此文件不是当前版本可读取的 DocWallet 备份。",
+    "This file isn't a DocWallet backup this version can read.": "此文件不是当前版本可读取的卡包备份。",
     "This item is damaged or missing and can't be opened. Nothing else is affected.": "此项目已损坏或缺失，无法打开。其他内容不受影响。",
     "Title": "标题",
     "Travel & Residence": "旅行与居留",
@@ -250,9 +250,9 @@ ZH = {
     "Face ID": "面容 ID",
     "Touch ID": "触控 ID",
     "Optic ID": "Optic ID",
-    "Only the system keyboards can be used in DocWallet, so a third-party keyboard never sees what you type here.": "DocWallet 中只能使用系统键盘，因此第三方键盘无法看到你在这里输入的内容。",
+    "Only the system keyboards can be used in DocWallet, so a third-party keyboard never sees what you type here.": "卡包中只能使用系统键盘，因此第三方键盘无法看到你在这里输入的内容。",
     "Couldn't Erase Everything": "无法抹掉全部数据",
-    "Some data may still be on this device. Restart DocWallet and try again.": "部分数据可能仍留在本设备上。请重新启动 DocWallet 后再试。",
+    "Some data may still be on this device. Restart DocWallet and try again.": "部分数据可能仍留在本设备上。请重新启动卡包后再试。",
     "Remember “%@” as another name for %@": "将“%1$@”记为%2$@的其他名称",
     "Add another name": "添加其他名称",
     "Scans with any of these names are matched to this person. Add the name as printed on their passport if it differs.": "扫描到其中任一名称时，会自动匹配到此成员。如果护照上印的姓名不同，请在此添加。",
