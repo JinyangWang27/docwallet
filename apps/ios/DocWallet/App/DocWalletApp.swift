@@ -59,6 +59,15 @@ enum AppBootstrap {
                 authenticator: LocalAuthenticator(),
                 privacy: PrivacySession(),
                 reminders: NotificationReminderScheduler())
+            #if DEBUG
+                // App Store screenshots: made-up documents in the isolated UI-test directory only.
+                if ProcessInfo.processInfo.arguments.contains("-seedScreenshotData"),
+                    ProcessInfo.processInfo.environment["DOCWALLET_DATA_SUFFIX"] != nil,
+                    (try? container.mainContext.fetchCount(FetchDescriptor<Holder>())) == 0
+                {
+                    try ScreenshotSeed.run(store)
+                }
+            #endif
             return .ready(container, store)
         } catch {
             // Never delete or recreate the store automatically: that could destroy user data.
