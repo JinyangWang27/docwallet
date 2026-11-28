@@ -31,6 +31,11 @@ FIELD_LABELS = {
 }
 
 ZH = {
+    "Document": "证件",
+    "Export": "导出",
+    "Export %@": "导出%@",
+    "Export as PDF": "导出为 PDF",
+    "Reference copy from DocWallet. Not an official document.": "卡包导出的参考副本，不是官方证件。",
     "%@ unlocks DocWallet when you open it. After that, protected details are shown until you hide them with the eye. DocWallet locks again after you've been away for %lld minutes.": "打开卡包时使用%1$@解锁。解锁后，受保护的信息会直接显示，可点按眼睛图标隐藏。离开卡包 %2$lld 分钟后会重新锁定。",
     "Exporting a backup always asks for %@ again.": "导出备份时总会再次要求%@验证。",
     "%lld scanned details differ from what you entered and weren't used. Tap Suggest Details from Scan to compare.": "有 %lld 项扫描结果与你已填写的内容不同，未被使用。点按“从扫描件识别信息”进行比较。",

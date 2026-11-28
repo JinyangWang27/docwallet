@@ -1269,6 +1269,16 @@
         }
       }
     },
+    "Document": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证件"
+          }
+        }
+      }
+    },
     "Document expiring soon": {
       "localizations": {
         "zh-Hans": {
@@ -1567,6 +1577,26 @@
         }
       }
     },
+    "Export": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出"
+          }
+        }
+      }
+    },
+    "Export %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出%@"
+          }
+        }
+      }
+    },
     "Export Encrypted Backup": {
       "localizations": {
         "zh-Hans": {
@@ -1583,6 +1613,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "导出加密备份"
+          }
+        }
+      }
+    },
+    "Export as PDF": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出为 PDF"
           }
         }
       }
@@ -2673,6 +2713,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "最近添加"
+          }
+        }
+      }
+    },
+    "Reference copy from DocWallet. Not an official document.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "卡包导出的参考副本，不是官方证件。"
           }
         }
       }

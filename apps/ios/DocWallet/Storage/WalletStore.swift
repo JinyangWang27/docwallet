@@ -302,6 +302,43 @@ final class WalletStore {
         return try attachmentStore.read(attachment.id)
     }
 
+    /// Everything needed to export one document as a PDF: display-formatted details (protected values
+    /// included) and the decrypted attachments. Needs an unlocked session, or authenticates for this action.
+    /// Attachments whose file is missing are left out and counted.
+    func exportContent(for document: WalletDocument, method: AuthMethod = .biometrics) async throws -> DocumentExportContent {
+        try await authenticate(String(localized: "Export \(document.title)"), method)
+        let template = document.type.template
+        var rows: [DocumentExportContent.Row] = []
+        if let key = template.issueDateKey, let issued = document.issueDate {
+            rows.append(.init(label: template.fields.first { $0.key == key }?.localizedLabel ?? String(localized: "Issued"),
+                              value: ISODay.display(issued)))
+        }
+        if let key = template.expiryDateKey, let expiry = document.expiryDate {
+            rows.append(.init(label: template.fields.first { $0.key == key }?.localizedLabel ?? String(localized: "Expires"),
+                              value: ISODay.display(expiry)))
+        }
+        for field in document.sortedFields
+        where field.isCustom || (field.key != template.issueDateKey && field.key != template.expiryDateKey) {
+            let raw = try plaintext(of: field)
+            guard !raw.isEmpty else { continue }
+            let value = field.kind == .date ? ISODay.display(raw) : formatFieldForDisplay(kind: field.kind, value: raw)
+            rows.append(.init(label: field.displayLabel, value: value))
+        }
+        var attachments: [DocumentExportContent.Attachment] = []
+        var missing = 0
+        for attachment in document.sortedAttachments {
+            do {
+                attachments.append(.init(label: attachment.label, kind: attachment.kind,
+                                         data: try attachmentStore.read(attachment.id)))
+            } catch AttachmentError.missing {
+                missing += 1
+            }
+        }
+        return DocumentExportContent(
+            title: document.title, typeName: document.type.localizedName, holderName: document.holderName,
+            rows: rows, attachments: attachments, missingAttachments: missing)
+    }
+
     /// Editing exposes protected values, so it authenticates when the document has any.
     func editableDraft(for document: WalletDocument, method: AuthMethod = .biometrics) async throws -> DocumentDraft {
         if document.fields.contains(where: { $0.isProtected && $0.sealedValue != nil }) {

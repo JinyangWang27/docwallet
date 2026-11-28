@@ -13,6 +13,8 @@ struct DocumentDetailView: View {
     @State private var handler = ProtectedActionHandler()
     @State private var editingDraft: DocumentDraft?
     @State private var viewing: AttachmentPreview?
+    @State private var sharing: ExportedFile?
+    @State private var exporting = false
     @State private var confirmDelete = false
     @State private var toast: String?
     @State private var deleteError = false
@@ -65,6 +67,11 @@ struct DocumentDetailView: View {
                 Button("Edit") { edit() }
             }
             ToolbarItem(placement: .secondaryAction) {
+                Button { exportPDF() } label: { Label("Export as PDF", systemImage: "square.and.arrow.up") }
+                    .disabled(exporting)
+                    .accessibilityIdentifier("exportPDF")
+            }
+            ToolbarItem(placement: .secondaryAction) {
                 Button(role: .destructive) { confirmDelete = true } label: { Label("Delete Document", systemImage: "trash") }
             }
         }
@@ -76,12 +83,16 @@ struct DocumentDetailView: View {
         .alert("Couldn't Delete", isPresented: $deleteError) { Button("OK", role: .cancel) {} }
         .sheet(item: $editingDraft) { draft in DocumentEditorView(draft: draft) }
         .sheet(item: $viewing) { AttachmentViewer(preview: $0) }
+        .sheet(item: $sharing) { ShareSheet(file: $0) }
         .overlay(alignment: .bottom) {
             if let toast { Toast(text: toast) }
         }
         .animation(.default, value: toast)
         .protectedActionAlerts(handler)
-        .onChange(of: privacy.lockGeneration) { viewing = nil }
+        .onChange(of: privacy.lockGeneration) {
+            viewing = nil
+            sharing = nil
+        }
         // Shown values are decrypted again when the app is active again, after an edit, and when the eye is
         // reopened; hidden ones aren't kept in memory, and nothing is decrypted while in the background.
         .task(id: RevealKey(
@@ -217,7 +228,22 @@ struct DocumentDetailView: View {
                 guard let pdf = ImageProcessing.displayDocument(data, kind: attachment.kind) else {
                     throw VaultError.corrupted
                 }
-                viewing = AttachmentPreview(title: attachment.label, document: pdf)
+                viewing = AttachmentPreview(
+                    title: attachment.label, document: pdf,
+                    file: .attachment(data, kind: attachment.kind, documentTitle: document.title, label: attachment.label))
+            }
+        }
+    }
+
+    /// The PDF is built in memory and handed to the share sheet (Files, Mail, AirDrop, Print…).
+    private func exportPDF() {
+        exporting = true
+        Task {
+            defer { exporting = false }
+            await handler.run { method in
+                let content = try await store.exportContent(for: document, method: method)
+                let data = DocumentPDF.render(content)
+                sharing = ExportedFile(data: data, baseName: "\(document.title) - \(document.holderName)", type: .pdf)
             }
         }
     }
@@ -286,12 +312,15 @@ struct AttachmentPreview: Identifiable {
     let id = UUID()
     let title: String
     let document: PDFDocument
+    /// The original file (JPEG or PDF), for exporting.
+    let file: ExportedFile
 }
 
 /// Decrypted content lives only in this view's memory and is dropped when it closes or the app backgrounds.
 struct AttachmentViewer: View {
     @Environment(\.dismiss) private var dismiss
     let preview: AttachmentPreview
+    @State private var sharing: ExportedFile?
 
     var body: some View {
         NavigationStack {
@@ -301,7 +330,12 @@ struct AttachmentViewer: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { sharing = preview.file } label: { Label("Export", systemImage: "square.and.arrow.up") }
+                            .accessibilityIdentifier("exportAttachment")
+                    }
                 }
+                .sheet(item: $sharing) { ShareSheet(file: $0) }
         }
     }
 }

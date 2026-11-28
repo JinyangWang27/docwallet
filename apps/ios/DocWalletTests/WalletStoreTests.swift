@@ -295,6 +295,33 @@ final class WalletStoreTests: XCTestCase {
         XCTAssertTrue(store.privacy.isUnlocked)
     }
 
+    func testExportContentIncludesProtectedValuesAndCountsMissingFiles() async throws {
+        let (_, doc) = try savePassport()
+        try await store.unlock()
+        var content = try await store.exportContent(for: doc)
+        XCTAssertEqual(wallet.auth.calls.count, 1, "no extra prompt while unlocked")
+        XCTAssertEqual(content.holderName, "Sam Sample")
+        XCTAssertTrue(content.rows.contains { $0.value == Fixture.passportNumber }, "protected values are exported")
+        XCTAssertTrue(content.rows.contains { $0.value == "ERIKSSON" })
+        XCTAssertEqual(content.rows.first?.value, ISODay.display("2035-04-15"), "validity comes first")
+        XCTAssertEqual(content.attachments.map(\.data), [Fixture.jpegBytes])
+
+        let file = wallet.location.attachments.appending(path: "\(doc.attachments[0].id.uuidString).dwenc")
+        try FileManager.default.removeItem(at: file)
+        content = try await store.exportContent(for: doc)
+        XCTAssertTrue(content.attachments.isEmpty)
+        XCTAssertEqual(content.missingAttachments, 1)
+    }
+
+    func testExportContentWhileLockedAuthenticatesAndCancelReleasesNothing() async throws {
+        let (_, doc) = try savePassport()
+        wallet.auth.error = .cancelled
+        await assertThrows(AuthError.cancelled) { _ = try await self.store.exportContent(for: doc) }
+        wallet.auth.error = nil
+        _ = try await store.exportContent(for: doc)
+        XCTAssertEqual(wallet.auth.calls.count, 2, "locked: one prompt per export")
+    }
+
     func testAttachmentRoundTripAndFailures() async throws {
         let (_, doc) = try savePassport()
         let attachment = doc.attachments[0]

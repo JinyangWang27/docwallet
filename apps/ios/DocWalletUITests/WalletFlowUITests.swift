@@ -99,6 +99,40 @@ final class WalletFlowUITests: XCTestCase {
         snapshot(app, "custom-reminder")
     }
 
+    func testExportDocumentAsPDF() {
+        let app = launch(reset: true)
+        let name = app.textFields["onboardingName"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap()
+        name.typeText("Test Person")
+        app.buttons["getStarted"].tap()
+        app.buttons["addDocument"].firstMatch.tap()
+        app.buttons["type.passport"].tap()
+        let surname = app.textFields["field.surname"]
+        scrollTo(surname, in: app)
+        surname.tap()
+        surname.typeText("PERSON\n")
+        let save = app.buttons["saveDocument"]
+        for _ in 0..<8 where !save.exists { app.swipeDown() }
+        save.tap()
+
+        let row = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Passport'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        XCTAssertTrue(app.staticTexts["PERSON"].waitForExistence(timeout: 5))
+        // Secondary actions sit in the toolbar's overflow menu.
+        let more = app.navigationBars.buttons.matching(NSPredicate(format: "label == 'More'")).firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        more.tap()
+        app.buttons["Export as PDF"].tap()
+        XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 10), "share sheet with the PDF")
+        // File actions (Markup only appears for a real PDF or image) prove the sheet received the file itself.
+        for action in ["Save to Files", "Print", "Markup"] {
+            XCTAssertTrue(app.descendants(matching: .any)[action].waitForExistence(timeout: 5), "share sheet offers \(action)")
+        }
+        snapshot(app, "export-share")
+    }
+
     func testSimplifiedChinese() {
         let app = launch(reset: true, language: "zh-Hans")
         XCTAssertTrue(app.buttons["getStarted"].waitForExistence(timeout: 10))
