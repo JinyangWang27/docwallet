@@ -22,7 +22,7 @@ final class WalletFlowUITests: XCTestCase {
         for _ in 0..<16 where !element.isHittable { from.press(forDuration: 0.05, thenDragTo: to) }
     }
 
-    func testCreatePassportManuallyPersistsAndStaysMasked() throws {
+    func testCreatePassportShowsValuesUntilHiddenAndLocksOnRelaunch() throws {
         var app = launch(reset: true)
 
         let name = app.textFields["onboardingName"]
@@ -51,24 +51,24 @@ final class WalletFlowUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         snapshot(app, "wallet")
 
-        // Relaunch: the document must come back from disk.
+        // Unlocked session (a new wallet has nothing to unlock yet): protected values show until the eye hides them.
+        row.tap()
+        XCTAssertTrue(app.staticTexts["PERSON"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["X0000000"].waitForExistence(timeout: 5), "shown by default while unlocked")
+        app.buttons["toggleProtected"].tap()
+        XCTAssertTrue(app.staticTexts["Hidden"].waitForExistence(timeout: 5), "the eye masks protected values")
+        XCTAssertFalse(app.staticTexts["X0000000"].exists)
+        snapshot(app, "detail-hidden")
+        app.buttons["toggleProtected"].tap()
+        XCTAssertTrue(app.staticTexts["X0000000"].waitForExistence(timeout: 5))
+
+        // Relaunch: the wallet is locked until Face ID (which UI tests can't pass); nothing shows behind it.
         app.terminate()
         app = launch(reset: false)
-        // Depending on the device, search is an inline field or a toolbar button that reveals it.
-        XCTAssertTrue(app.navigationBars["Wallet"].waitForExistence(timeout: 10))
-        let search = app.searchFields.firstMatch
-        if !search.exists { app.buttons["Search"].firstMatch.tap() }
-        XCTAssertTrue(search.waitForExistence(timeout: 5))
-        search.tap()
-        search.typeText("Pass")
-        let result = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Passport'")).firstMatch
-        XCTAssertTrue(result.waitForExistence(timeout: 5))
-        result.tap()
-
-        XCTAssertTrue(app.staticTexts["PERSON"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Hidden"].exists, "protected number is masked")
-        XCTAssertFalse(app.staticTexts["X0000000"].exists, "protected number is never shown without Face ID")
-        snapshot(app, "detail")
+        XCTAssertTrue(app.buttons["unlock"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Passport'")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["X0000000"].exists)
+        snapshot(app, "locked")
     }
 
     func testCustomReminderDays() {

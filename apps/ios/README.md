@@ -20,7 +20,8 @@ documents, especially the section on key loss and backups.
   per document.
 - On-device Vision OCR, then Rust suggestions (MRZ with check digits, IBAN, card number, card expiry).
   Every suggestion is shown for confirmation, and unverified values are flagged.
-- Protected fields stay masked. **Reveal** and **Copy** each need Face ID, and Copy never shows the value.
+- The app unlocks with Face ID once when it opens and relocks after 3 minutes away. While unlocked, protected
+  fields are shown; the eye in the toolbar hides them. Backup export always asks for Face ID again.
 - Secure clipboard: local-only, expires after 60 s (configurable).
 - AES-GCM encryption of protected values and attachments. The key is in the Keychain (this device only).
 - Expiry status (Valid / Expiring soon / Expired / No expiry) from the core, plus local reminders
@@ -78,21 +79,24 @@ To update the String Catalog after changing UI text: build for the simulator wit
 
 These can't be automated on the simulator:
 
-1. **Face ID reveal:** open a passport → tap the eye on *Passport number*. Face ID appears, then the value shows and hides again
-   after 30 s.
-2. **Cancel:** tap Reveal and cancel Face ID. The value stays masked and no error appears.
+1. **Unlock:** relaunch with documents saved. Face ID appears at once; after it, open a passport and the
+   *Passport number* shows. The eye in the toolbar masks it and shows it again.
+2. **Cancel:** cancel Face ID on the lock screen. It stays locked, doesn't prompt again by itself, and
+   *Unlock with Face ID* tries again.
 3. **Fail or lockout:** fail Face ID until it locks out. The alert offers *Use Passcode*, which works only after you tap it.
-4. **Copy:** tap copy on a protected field. After Face ID, the toast says "Copied · clears in 60 s". Paste in
+4. **Relock:** leave the app for under 3 minutes and come back: still unlocked. Leave for 3 minutes or more: locked.
+   Do this while adding a document with unsaved changes: after unlocking, the editor and its changes are still there.
+5. **Copy:** tap copy on a protected field (no prompt while unlocked). The toast says "Copied · clears in 60 s". Paste in
    Notes and it's right. After 60 s, paste again and nothing is there. A Mac or iPad with the same Apple ID never receives it
    (no Universal Clipboard).
-5. **Camera scan:** add a passport → *Scan with Camera* → scan the photo page → *Suggest Details from Scan*.
+6. **Camera scan:** add a passport → *Scan with Camera* → scan the photo page → *Suggest Details from Scan*.
    The MRZ fields appear with "Check digits match". Correct anything wrong and save.
-6. **App switcher:** reveal a value, swipe up to the app switcher. The DocWallet cover shows, and when you come back the value is
-   masked again. Try the same with the editor sheet open.
-7. **Persistence:** force-quit and relaunch, then restart the phone. Documents and attachments are still there.
-8. **Reminders:** set a document's expiry to ~31 days out with a 30-day reminder. Allow notifications and check the
+7. **App switcher:** with a value showing, swipe up to the app switcher. The DocWallet cover shows instead of the value.
+   Try the same with the editor sheet open.
+8. **Persistence:** force-quit and relaunch, then restart the phone. Documents and attachments are still there.
+9. **Reminders:** set a document's expiry to ~31 days out with a 30-day reminder. Allow notifications and check the
    reminder (or check pending notifications from a debug session).
-9. **Backup:** Settings → *Export Encrypted Backup* → save to Files. Delete one document, then *Restore from Backup* with the
+10. **Backup:** Settings → *Export Encrypted Backup* → save to Files. Delete one document, then *Restore from Backup* with the
    password. It comes back.
 
 ## Project layout

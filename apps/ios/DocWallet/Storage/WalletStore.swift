@@ -11,8 +11,9 @@ enum StoreError: Error, Equatable {
 
 /// All persistence and the only route to protected plaintext.
 ///
-/// Decryption helpers are `private` to this file; every non-private API that releases a protected value,
-/// an attachment or a backup authenticates first, per action.
+/// Decryption helpers are `private` to this file. Every non-private API that releases a protected value or
+/// an attachment requires an unlocked session (`unlock`, once per app session) or else authenticates for that
+/// action. A backup export always authenticates afresh, because it releases everything at once.
 @MainActor
 @Observable
 final class WalletStore {
@@ -254,9 +255,17 @@ final class WalletStore {
         for id in ids { try? attachmentStore.delete(id) }
     }
 
-    // MARK: Protected access (authenticated, per action)
+    // MARK: Protected access (unlocked session, or authenticated per action)
 
-    private func authenticate(_ reason: String, _ method: AuthMethod) async throws {
+    /// Unlocks the app for this session with one authentication.
+    func unlock(method: AuthMethod = .biometrics) async throws {
+        try await authenticate(String(localized: "Unlock DocWallet"), method, fresh: true)
+        privacy.didUnlock()
+    }
+
+    /// `fresh` always prompts; otherwise an unlocked session counts as authenticated.
+    private func authenticate(_ reason: String, _ method: AuthMethod, fresh: Bool = false) async throws {
+        if !fresh && privacy.isUnlocked { return }
         privacy.isAuthenticating = true
         defer { privacy.isAuthenticating = false }
         try await authenticator.authenticate(reason: reason, method: method)
@@ -266,6 +275,13 @@ final class WalletStore {
         guard field.isProtected else { return field.plainValue ?? "" }
         guard let sealed = field.sealedValue else { return "" }
         return try vault.openString(sealed, context: field.id)
+    }
+
+    /// For showing values in an unlocked session. Never prompts: when locked it throws instead, so a view
+    /// can't trigger an authentication of its own.
+    func unlockedValue(of field: DocumentField) throws -> String {
+        guard privacy.isUnlocked else { throw AuthError.cancelled }
+        return try plaintext(of: field)
     }
 
     func revealValue(of field: DocumentField, method: AuthMethod = .biometrics) async throws -> String {
@@ -389,7 +405,7 @@ final class WalletStore {
 
     func exportBackup(password: String, method: AuthMethod = .biometrics) async throws -> BackupExport {
         guard password.count >= BackupFile.minimumPasswordLength else { throw BackupError.weakPassword }
-        try await authenticate(String(localized: "Export an encrypted backup"), method)
+        try await authenticate(String(localized: "Export an encrypted backup"), method, fresh: true)
         let snapshotAt = Date.now
         let coveredRestores = UserDefaults.standard.stringArray(forKey: AppSettings.restoredSinceBackupKey) ?? []
         let holders = try holders()

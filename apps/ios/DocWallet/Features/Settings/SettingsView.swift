@@ -44,7 +44,8 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Label("\(Biometry.name) is required every time you reveal or copy a protected detail, view an attachment or edit protected details.", systemImage: Biometry.symbol)
+                    Label("\(Biometry.name) unlocks DocWallet when you open it. After that, protected details are shown until you hide them with the eye. DocWallet locks again after you've been away for \(Int(PrivacySession.relockAfter / 60)) minutes.", systemImage: Biometry.symbol)
+                    Label("Exporting a backup always asks for \(Biometry.name) again.", systemImage: "externaldrive.badge.checkmark")
                     Label("If \(Biometry.name) is unavailable or locked, you can choose to use your device passcode instead.", systemImage: "key")
                     Label("Only the system keyboards can be used in DocWallet, so a third-party keyboard never sees what you type here.", systemImage: "keyboard")
                     Label("Details and attachments are encrypted on this device with a key that never leaves it.", systemImage: "lock.shield")

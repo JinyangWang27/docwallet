@@ -66,6 +66,7 @@ enum AppBootstrap {
                     (try? container.mainContext.fetchCount(FetchDescriptor<Holder>())) == 0
                 {
                     try ScreenshotSeed.run(store)
+                    store.privacy.didUnlock()  // Face ID can't be passed in UI tests; this data is made up
                 }
             #endif
             return .ready(container, store)

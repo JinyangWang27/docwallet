@@ -129,6 +129,36 @@ final class PrivacySessionTests: XCTestCase {
         XCTAssertFalse(PrivacyShield.shouldCover(phase: .active, isAuthenticating: false))
     }
 
+    @MainActor
+    func testUnlockSessionRelocksOnlyAfterTimeAway() {
+        let session = PrivacySession()
+        XCTAssertFalse(session.isUnlocked, "every launch starts locked")
+        session.hidesValues = true
+        session.didUnlock()
+        XCTAssertTrue(session.isUnlocked)
+        XCTAssertFalse(session.hidesValues, "values show by default after unlocking")
+
+        let id = UUID()
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        session.show("secret", for: id)
+        session.didEnterBackground(at: start)
+        XCTAssertNil(session.revealed[id], "plaintext is dropped in the background")
+        session.didBecomeActive(at: start.addingTimeInterval(PrivacySession.relockAfter - 1))
+        XCTAssertTrue(session.isUnlocked, "a quick trip away keeps the session")
+
+        session.didEnterBackground(at: start)
+        session.didBecomeActive(at: start.addingTimeInterval(PrivacySession.relockAfter))
+        XCTAssertFalse(session.isUnlocked)
+        XCTAssertTrue(session.hasUnlocked, "screens and drafts stay alive under the lock after a relock")
+        session.unlockRequested = true
+        session.didUnlock()
+        XCTAssertFalse(session.unlockRequested, "a pending auto-prompt is dropped once unlocked")
+
+        // An empty wallet has nothing to protect.
+        session.unlockEmptyWallet()
+        XCTAssertTrue(session.isUnlocked)
+    }
+
     func testRevealAgainGetsAFullDuration() async throws {
         let session = PrivacySession()
         let id = UUID()

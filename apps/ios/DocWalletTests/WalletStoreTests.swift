@@ -251,6 +251,50 @@ final class WalletStoreTests: XCTestCase {
         XCTAssertTrue(wallet.auth.calls.isEmpty)
     }
 
+    func testUnlockedSessionNeedsNoPerActionPromptsButBackupStillAsks() async throws {
+        let (_, doc) = try savePassport()
+        try await store.unlock()
+        XCTAssertTrue(store.privacy.isUnlocked)
+        XCTAssertEqual(wallet.auth.calls, [.biometrics], "one prompt to unlock")
+
+        let number = try XCTUnwrap(field(doc, "document_number"))
+        let revealed = try await store.revealValue(of: number)
+        XCTAssertEqual(revealed, Fixture.passportNumber)
+        let board = FakePasteboard()
+        try await store.copyValue(of: number, to: SecureClipboard(pasteboard: board))
+        XCTAssertEqual(board.string, Fixture.passportNumber)
+        _ = try await store.attachmentData(doc.attachments[0])
+        _ = try await store.editableDraft(for: doc)
+        XCTAssertEqual(wallet.auth.calls.count, 1, "no prompts while unlocked")
+
+        _ = try await store.exportBackup(password: "correct horse")
+        XCTAssertEqual(wallet.auth.calls.count, 2, "a backup releases everything, so it always asks")
+
+        // Display never prompts: it only works while unlocked.
+        XCTAssertEqual(try store.unlockedValue(of: number), Fixture.passportNumber)
+
+        // Locking again restores per-action prompts, and display refuses instead of prompting.
+        store.privacy.relock()
+        XCTAssertThrowsError(try store.unlockedValue(of: number))
+        XCTAssertEqual(wallet.auth.calls.count, 2)
+        _ = try await store.revealValue(of: number)
+        XCTAssertEqual(wallet.auth.calls.count, 3)
+    }
+
+    func testFailedUnlockStaysLocked() async throws {
+        _ = try savePassport()
+        for error in [AuthError.cancelled, .failed, .biometryLockout] {
+            wallet.auth.error = error
+            await assertThrows(error) { try await self.store.unlock() }
+            XCTAssertFalse(store.privacy.isUnlocked)
+        }
+        // The passcode route is a separate, explicit choice.
+        wallet.auth.error = nil
+        try await store.unlock(method: .deviceOwner)
+        XCTAssertEqual(wallet.auth.calls.last, .deviceOwner)
+        XCTAssertTrue(store.privacy.isUnlocked)
+    }
+
     func testAttachmentRoundTripAndFailures() async throws {
         let (_, doc) = try savePassport()
         let attachment = doc.attachments[0]

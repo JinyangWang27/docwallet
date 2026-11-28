@@ -91,6 +91,16 @@
         }
       }
     },
+    "%@ unlocks DocWallet when you open it. After that, protected details are shown until you hide them with the eye. DocWallet locks again after you've been away for %lld minutes.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开卡包时使用%1$@解锁。解锁后，受保护的信息会直接显示，可点按眼睛图标隐藏。离开卡包 %2$lld 分钟后会重新锁定。"
+          }
+        }
+      }
+    },
     "%lld attachments have a missing file and couldn't be included.": {
       "localizations": {
         "en": {
@@ -1219,6 +1229,16 @@
         }
       }
     },
+    "DocWallet Is Locked": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "卡包已锁定"
+          }
+        }
+      }
+    },
     "DocWallet can't read its encryption key right now. Make sure the device is unlocked, then try again.": {
       "localizations": {
         "zh-Hans": {
@@ -1567,6 +1587,16 @@
         }
       }
     },
+    "Exporting a backup always asks for %@ again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出备份时总会再次要求%@验证。"
+          }
+        }
+      }
+    },
     "Face ID": {
       "localizations": {
         "zh-Hans": {
@@ -1739,6 +1769,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "隐藏%@"
+          }
+        }
+      }
+    },
+    "Hide Protected Details": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐藏受保护的信息"
           }
         }
       }
@@ -2607,6 +2647,16 @@
         }
       }
     },
+    "Protected details are encrypted on this device. Tap the eye to hide them. Copied values stay on this device and clear from the clipboard after %lld seconds, but apps you paste into keep what they receive.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "受保护的信息在本设备上加密保存。点按眼睛图标可将其隐藏。复制的内容只保留在本设备上，并在 %lld 秒后从剪贴板清除，但粘贴到其他应用中的内容会被保留。"
+          }
+        }
+      }
+    },
     "Protected details need %@ to reveal or copy. Copied values stay on this device and clear from the clipboard after %lld seconds, but apps you paste into keep what they receive.": {
       "localizations": {
         "zh-Hans": {
@@ -2891,6 +2941,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "性别"
+          }
+        }
+      }
+    },
+    "Show Protected Details": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示受保护的信息"
           }
         }
       }
@@ -3231,6 +3291,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "未知持有人"
+          }
+        }
+      }
+    },
+    "Unlock DocWallet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解锁卡包"
+          }
+        }
+      }
+    },
+    "Unlock with %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用%@解锁"
+          }
+        }
+      }
+    },
+    "Unlock with %@ to see your documents.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用%@解锁以查看你的证件。"
           }
         }
       }

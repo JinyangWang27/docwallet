@@ -22,13 +22,21 @@
 
 ## Authentication policy
 
-- **Every** reveal, copy, attachment view, edit of a document with protected values, and backup export
-  creates a fresh `LAContext` and evaluates `.deviceOwnerAuthenticationWithBiometrics`.
-  Nothing is reused between actions.
+- **App unlock:** every launch starts locked. A wallet with documents shows only the lock screen until one
+  authentication (`WalletStore.unlock`, a fresh `LAContext` evaluating `.deviceOwnerAuthenticationWithBiometrics`)
+  succeeds. While unlocked, protected values are shown by default and reveal, copy, attachment view and editing
+  need no further prompt. An empty wallet (no people yet) has nothing to protect and opens unlocked.
+- **Relock:** leaving the app for 3 minutes or more (`PrivacySession.relockAfter`) locks it again on return.
+  Shorter trips keep the session, but revealed plaintext is still dropped in the background and decrypted again.
+- **Eye toggle:** the eye in a document's toolbar masks protected values (and drops their plaintext) until it
+  is tapped again. Each unlock starts with values shown.
+- **Backup export** always creates a fresh `LAContext`, even while unlocked, because it releases everything.
+- While locked, any protected API still authenticates per action (defence in depth; the UI is not reachable).
 - The implicit "Enter Passcode" fallback button is hidden. If biometrics are **unavailable, not
-  enrolled or locked out**, the alert offers an explicit **Use Passcode** button. That retries the same single
-  action with `.deviceOwnerAuthentication`. A cancelled or failed Face ID never falls back silently.
-- Copy never displays the value. Unprotected values (e.g. surname) copy without authentication.
+  enrolled or locked out**, the alert offers an explicit **Use Passcode** button. That retries the same
+  action (unlock or export) with `.deviceOwnerAuthentication`. A cancelled or failed Face ID never falls back
+  silently.
+- Copy works without displaying the value, so it also works while values are masked.
 - The test-only `FakeAuthenticator` lives in the unit test target. `PreviewAuthenticator` (DEBUG previews)
   always refuses. Release builds contain only `LocalAuthenticator`.
 
@@ -42,8 +50,9 @@ another app has already read or pasted. The app says so in the document footer a
 
 - When the scene leaves `.active`, a separate `UIWindow` at `.alert + 1` covers all content, sheets
   included, for the app-switcher snapshot. It is skipped while the system Face ID prompt is up.
-- On `.background`: every revealed value is cleared and the attachment viewer closes.
-- Revealed values also hide automatically after 30 s, and when you leave the document.
+- On `.background`: every revealed value is cleared and the attachment viewer closes. On return within
+  `relockAfter` they are decrypted again; after it, the lock screen appears.
+- Revealed values are also dropped when you leave the document or hide them with the eye.
 - Saving an edit hides every value of that document that was revealed before it.
 - On iPad each window has its own privacy cover.
 
@@ -56,8 +65,9 @@ Autocorrection is off for every field.
 ## Threat model
 
 **In scope:**
-- Someone holding your **unlocked** phone who opens DocWallet: protected values and attachments need
-  Face ID (or, by your explicit choice, the passcode) for each action.
+- Someone holding your **unlocked** phone who opens DocWallet: the app is locked until Face ID (or, by
+  your explicit choice, the passcode). It relocks after 3 minutes away. **Trade-off:** someone handed the
+  phone while DocWallet is unlocked and open can see protected values; the eye toggle masks them first.
 - Shoulder-surfing or screenshots via the app switcher: values are masked and the privacy cover is shown.
 - Lost or stolen **locked** device: Data Protection (complete) plus Keychain *WhenUnlocked*.
 - Device and iCloud backups: DocWallet data is excluded, and the key is `ThisDeviceOnly`.

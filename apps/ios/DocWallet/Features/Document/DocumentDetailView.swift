@@ -6,6 +6,7 @@ struct DocumentDetailView: View {
     @Environment(WalletStore.self) private var store
     @Environment(PrivacySession.self) private var privacy
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AppSettings.clipboardSecondsKey) private var clipboardSeconds = Int(SecureClipboard.defaultExpiry)
     let document: WalletDocument
 
@@ -36,16 +37,14 @@ struct DocumentDetailView: View {
                 ForEach(detailFields) { field in
                     FieldRow(
                         field: field,
-                        revealed: privacy.revealed[field.id],
-                        onReveal: { reveal(field) },
-                        onHide: { privacy.hide(field.id) },
+                        revealed: privacy.hidesValues ? nil : privacy.revealed[field.id],
                         onCopy: { copy(field) })
                 }
             } header: {
                 Text("Details")
             } footer: {
                 if document.fields.contains(where: \.isProtected) {
-                    Text("Protected details need \(Biometry.name) to reveal or copy. Copied values stay on this device and clear from the clipboard after \(clipboardSeconds) seconds, but apps you paste into keep what they receive.")
+                    Text("Protected details are encrypted on this device. Tap the eye to hide them. Copied values stay on this device and clear from the clipboard after \(clipboardSeconds) seconds, but apps you paste into keep what they receive.")
                 }
             }
             attachmentsSection
@@ -53,6 +52,15 @@ struct DocumentDetailView: View {
         .navigationTitle(document.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if document.fields.contains(where: \.isProtected) {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { privacy.hidesValues.toggle() } label: {
+                        Image(systemName: privacy.hidesValues ? "eye.slash" : "eye")
+                    }
+                    .accessibilityLabel(privacy.hidesValues ? Text("Show Protected Details") : Text("Hide Protected Details"))
+                    .accessibilityIdentifier("toggleProtected")
+                }
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button("Edit") { edit() }
             }
@@ -74,6 +82,14 @@ struct DocumentDetailView: View {
         .animation(.default, value: toast)
         .protectedActionAlerts(handler)
         .onChange(of: privacy.lockGeneration) { viewing = nil }
+        // Shown values are decrypted again when the app is active again, after an edit, and when the eye is
+        // reopened; hidden ones aren't kept in memory, and nothing is decrypted while in the background.
+        .task(id: RevealKey(
+            hidden: privacy.hidesValues, generation: privacy.lockGeneration, updated: document.updatedAt,
+            active: scenePhase == .active, unlocked: privacy.isUnlocked)
+        ) {
+            showProtectedValues()
+        }
         .onDisappear { document.fields.forEach { privacy.hide($0.id) } }
     }
 
@@ -153,12 +169,26 @@ struct DocumentDetailView: View {
         }
     }
 
-    private func reveal(_ field: DocumentField) {
-        Task {
-            await handler.run { method in
-                let value = try await store.revealValue(of: field, method: method)
-                privacy.reveal(value, for: field.id)
-            }
+    private struct RevealKey: Equatable {
+        let hidden: Bool
+        let generation: Int
+        let updated: Date
+        let active: Bool
+        let unlocked: Bool
+    }
+
+    /// Decrypts protected values for display while the app is active, unlocked and the eye is open. Never
+    /// prompts (when locked, the lock screen shows instead). A damaged value just stays masked.
+    private func showProtectedValues() {
+        let protected = document.fields.filter(\.isProtected)
+        guard privacy.isUnlocked, !privacy.hidesValues else {
+            protected.forEach { privacy.hide($0.id) }
+            return
+        }
+        // Backgrounding already dropped the plaintext; decrypting again happens on return, not before.
+        guard scenePhase == .active else { return }
+        for field in protected {
+            if let value = try? store.unlockedValue(of: field) { privacy.show(value, for: field.id) }
         }
     }
 
@@ -213,8 +243,6 @@ struct DocumentDetailView: View {
 struct FieldRow: View {
     let field: DocumentField
     let revealed: String?
-    let onReveal: () -> Void
-    let onHide: () -> Void
     let onCopy: () -> Void
 
     private var shownValue: String? {
@@ -246,12 +274,6 @@ struct FieldRow: View {
                 }
             }
             Spacer()
-            if field.isProtected {
-                Button(action: revealed == nil ? onReveal : onHide) {
-                    Image(systemName: revealed == nil ? "eye" : "eye.slash")
-                }
-                .accessibilityLabel(revealed == nil ? Text("Reveal \(field.displayLabel)") : Text("Hide \(field.displayLabel)"))
-            }
             Button(action: onCopy) { Image(systemName: "doc.on.doc") }
                 .accessibilityLabel(Text("Copy \(field.displayLabel)"))
         }

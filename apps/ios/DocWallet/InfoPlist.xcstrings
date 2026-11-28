@@ -62,13 +62,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "DocWallet uses Face ID before revealing or copying protected document details."
+            "value": "DocWallet uses Face ID to unlock your documents and before exporting a backup."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "卡包在显示或复制受保护的证件信息前使用面容 ID 验证身份。"
+            "value": "卡包使用面容 ID 解锁你的证件，并在导出备份前验证身份。"
           }
         }
       }

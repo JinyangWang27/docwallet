@@ -389,7 +389,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCameraUsageDescription = "DocWallet uses the camera to scan your documents. Scans stay on this device.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "DocWallet uses Face ID before revealing or copying protected document details.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "DocWallet uses Face ID to unlock your documents and before exporting a backup.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -423,7 +423,7 @@
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCameraUsageDescription = "DocWallet uses the camera to scan your documents. Scans stay on this device.";
-				INFOPLIST_KEY_NSFaceIDUsageDescription = "DocWallet uses Face ID before revealing or copying protected document details.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "DocWallet uses Face ID to unlock your documents and before exporting a backup.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";

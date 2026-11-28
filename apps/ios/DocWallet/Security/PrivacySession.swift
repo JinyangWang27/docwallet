@@ -1,11 +1,28 @@
 import Foundation
 import Observation
 
-/// Temporary reveal state. Everything here is cleared when the app leaves the foreground.
+/// App unlock and on-screen reveal state.
+///
+/// The app is unlocked with one authentication when it opens; while unlocked, protected values are shown and
+/// copied without asking again. Leaving the app for `relockAfter` or longer locks it. Revealed plaintext is
+/// always dropped when the app goes to the background and decrypted again on return.
 @MainActor
 @Observable
 final class PrivacySession {
     nonisolated static let revealDuration: Duration = .seconds(30)
+    /// How long the app may stay in the background before it asks to be unlocked again.
+    nonisolated static let relockAfter: TimeInterval = 180
+
+    /// Unlocked by authenticating once (`WalletStore.unlock`). Starts locked on every launch.
+    private(set) var isUnlocked = false
+    /// Whether this launch has been unlocked before. Until then nothing renders behind the lock; after a
+    /// relock, the screens (and any unsaved draft) stay alive under the lock window.
+    private(set) var hasUnlocked = false
+    /// Set when the lock screen should ask for biometrics by itself; the lock screen consumes it.
+    var unlockRequested = false
+    /// The eye toggle: masks protected values while unlocked. Every unlock starts with values shown.
+    var hidesValues = false
+    @ObservationIgnored private var backgroundedAt: Date?
 
     private(set) var revealed: [UUID: String] = [:]
     /// Incremented on every lock; views holding decrypted content (attachment previews) drop it on change.
@@ -30,6 +47,40 @@ final class PrivacySession {
         timers.removeValue(forKey: id)?.cancel()
     }
 
+    func didUnlock() {
+        isUnlocked = true
+        hasUnlocked = true
+        hidesValues = false
+        unlockRequested = false
+    }
+
+    /// Nothing protected exists yet (no people or documents), so there is nothing to unlock.
+    func unlockEmptyWallet() {
+        if !isUnlocked { didUnlock() }
+    }
+
+    func didEnterBackground(at now: Date = .now) {
+        if backgroundedAt == nil { backgroundedAt = now }
+        lock()
+    }
+
+    func didBecomeActive(at now: Date = .now) {
+        defer { backgroundedAt = nil }
+        if let backgroundedAt, now.timeIntervalSince(backgroundedAt) >= Self.relockAfter { relock() }
+    }
+
+    func relock() {
+        isUnlocked = false
+        lock()
+    }
+
+    /// Shows a value until it is hidden or the app locks, without the auto-hide timer of `reveal`.
+    func show(_ value: String, for id: UUID) {
+        timers.removeValue(forKey: id)?.cancel()
+        revealed[id] = value
+    }
+
+    /// Drops revealed plaintext (views re-decrypt while unlocked). Does not change `isUnlocked`.
     func lock() {
         revealed.removeAll()
         timers.values.forEach { $0.cancel() }

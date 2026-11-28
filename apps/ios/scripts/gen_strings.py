@@ -31,6 +31,8 @@ FIELD_LABELS = {
 }
 
 ZH = {
+    "%@ unlocks DocWallet when you open it. After that, protected details are shown until you hide them with the eye. DocWallet locks again after you've been away for %lld minutes.": "打开卡包时使用%1$@解锁。解锁后，受保护的信息会直接显示，可点按眼睛图标隐藏。离开卡包 %2$lld 分钟后会重新锁定。",
+    "Exporting a backup always asks for %@ again.": "导出备份时总会再次要求%@验证。",
     "%lld scanned details differ from what you entered and weren't used. Tap Suggest Details from Scan to compare.": "有 %lld 项扫描结果与你已填写的内容不同，未被使用。点按“从扫描件识别信息”进行比较。",
     "Custom Reminder": "自定义提醒",
     "Custom…": "自定义…",
@@ -38,6 +40,13 @@ ZH = {
     "Enter a number of days from %lld to %lld.": "请输入 %1$lld 到 %2$lld 之间的天数。",
     "Filled %lld details from the scan. Check each one against your document.": "已从扫描件填入 %lld 项信息，请逐项与证件核对。",
     "Set": "设定",
+    "DocWallet Is Locked": "卡包已锁定",
+    "Hide Protected Details": "隐藏受保护的信息",
+    "Protected details are encrypted on this device. Tap the eye to hide them. Copied values stay on this device and clear from the clipboard after %lld seconds, but apps you paste into keep what they receive.": "受保护的信息在本设备上加密保存。点按眼睛图标可将其隐藏。复制的内容只保留在本设备上，并在 %lld 秒后从剪贴板清除，但粘贴到其他应用中的内容会被保留。",
+    "Show Protected Details": "显示受保护的信息",
+    "Unlock DocWallet": "解锁卡包",
+    "Unlock with %@": "使用%@解锁",
+    "Unlock with %@ to see your documents.": "使用%@解锁以查看你的证件。",
     "%@ couldn't be read.": "无法读取 %@。",
     "%@ expires on %@.": "%1$@ 将于 %2$@ 到期。",
     "%@ isn't a readable PDF.": "%@ 不是可读取的 PDF。",
