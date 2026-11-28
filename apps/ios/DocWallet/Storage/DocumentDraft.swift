@@ -125,6 +125,26 @@ final class DocumentDraft: Identifiable {
         }
     }
 
+    /// Fills fields from a scan without asking, but only where that can't lose anything the user entered:
+    /// empty fields, and fields still holding an earlier scan's value unedited. A value the user entered stays
+    /// theirs even when the scan agrees with it (marking it as scanned would let a later scan replace it); one
+    /// the scan disagrees with is skipped and counted, so the UI can point to the review sheet.
+    @discardableResult
+    func autofill(_ suggestions: [FieldSuggestion], holders: [Holder]) -> (filled: Int, skipped: Int) {
+        var usable: [FieldSuggestion] = []
+        var skipped = 0
+        for s in suggestions {
+            guard let field = fields.first(where: { !$0.isCustom && $0.key == s.key }) else { continue }
+            if field.value.isEmpty || field.fromScan {
+                usable.append(s)
+            } else if field.value != s.value {
+                skipped += 1
+            }
+        }
+        applyScan(usable, holders: holders)
+        return (usable.count, skipped)
+    }
+
     /// The scanned name when it isn't one `holder` is known by yet (e.g. a passport in Latin letters for a
     /// person saved under a nickname or in another script). Saving can add it to the person's other names, so
     /// the next scan finds them.

@@ -71,6 +71,34 @@ final class WalletFlowUITests: XCTestCase {
         snapshot(app, "detail")
     }
 
+    func testCustomReminderDays() {
+        let app = launch(reset: true)
+        let name = app.textFields["onboardingName"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap()
+        name.typeText("Test Person")
+        app.buttons["getStarted"].tap()
+        app.buttons["addDocument"].firstMatch.tap()
+        app.buttons["type.passport"].tap()
+
+        // The form builds rows lazily, so the reminder row only exists once scrolled near it.
+        XCTAssertTrue(app.buttons["type.passport"].waitForExistence(timeout: 1) || app.navigationBars.firstMatch.exists)
+        let remind = app.buttons.matching(NSPredicate(format: "label CONTAINS 'days before expiry'")).firstMatch
+        for _ in 0..<15 where !(remind.exists && remind.isHittable) { app.swipeUp() }
+        XCTAssertTrue(remind.isHittable, app.debugDescription)
+        remind.tap()
+        app.buttons["Custom…"].tap()
+        let days = app.alerts.textFields.firstMatch
+        XCTAssertTrue(days.waitForExistence(timeout: 5))
+        days.typeText("400")
+        XCTAssertFalse(app.alerts.buttons["Set"].isEnabled, "outside 1–365")
+        days.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + "45")
+        app.alerts.buttons["Set"].tap()
+        XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS '45 days before expiry'")).firstMatch
+            .waitForExistence(timeout: 5))
+        snapshot(app, "custom-reminder")
+    }
+
     func testSimplifiedChinese() {
         let app = launch(reset: true, language: "zh-Hans")
         XCTAssertTrue(app.buttons["getStarted"].waitForExistence(timeout: 10))

@@ -22,9 +22,11 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Default reminder", selection: $reminderDays) {
-                        ForEach(AppSettings.reminderChoices, id: \.self) { Text("\($0) days before").tag($0) }
-                    }
+                    ReminderDaysPicker(
+                        title: "Default reminder",
+                        days: Binding(get: { reminderDays }, set: { if let days = $0 { reminderDays = days } }),
+                        allowsOff: false
+                    ) { Text("\($0) days before") }
                 } header: {
                     Text("Expiry reminders")
                 } footer: {

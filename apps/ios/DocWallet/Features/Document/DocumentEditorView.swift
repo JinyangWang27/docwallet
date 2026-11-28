@@ -55,6 +55,36 @@ struct SuggestionResult: Identifiable {
     var differentCards = false
 }
 
+/// What the automatic fill after a scan did, shown under the scans.
+struct AutofillStatus {
+    let filled: Int
+    let skipped: Int
+    let foundText: Bool
+
+    var isWarning: Bool { filled == 0 || skipped > 0 }
+
+    @ViewBuilder var label: some View {
+        if filled == 0 && skipped == 0 {
+            Label(
+                foundText
+                    ? "Text was found, but nothing matched this document type. Enter the details manually."
+                    : "No text was found. Try a sharper, well-lit scan, or enter the details manually.",
+                systemImage: "text.viewfinder")
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                if filled > 0 {
+                    Label("Filled \(filled) details from the scan. Check each one against your document.",
+                          systemImage: "text.viewfinder")
+                }
+                if skipped > 0 {
+                    Label("\(skipped) scanned details differ from what you entered and weren't used. Tap Suggest Details from Scan to compare.",
+                          systemImage: "exclamationmark.triangle")
+                }
+            }
+        }
+    }
+}
+
 struct DocumentEditorView: View {
     @Environment(WalletStore.self) private var store
     @Environment(PrivacySession.self) private var privacy
@@ -68,6 +98,8 @@ struct DocumentEditorView: View {
     @State private var recognizing = false
     @State private var importingPhotos = false
     @State private var suggestionResult: SuggestionResult?
+    @State private var autofillStatus: AutofillStatus?
+    @State private var recognition: Task<Void, Never>?
     @State private var errorMessage: String?
     @State private var confirmDiscard = false
 
@@ -121,9 +153,8 @@ struct DocumentEditorView: View {
 
                 if draft.template.expiryDateKey != nil {
                     Section {
-                        Picker("Remind me", selection: $draft.reminderDays) {
-                            Text("Off").tag(Int?.none)
-                            ForEach(AppSettings.reminderChoices, id: \.self) { Text("\($0) days before expiry").tag(Int?.some($0)) }
+                        ReminderDaysPicker(title: "Remind me", days: $draft.reminderDays, allowsOff: true) {
+                            Text("\($0) days before expiry")
                         }
                     } header: {
                         Text("Reminder")
@@ -142,7 +173,8 @@ struct DocumentEditorView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
-                        .disabled(!draft.canSave || importingPhotos)
+                        // Recognition fills the draft when it finishes; saving first would drop its results.
+                        .disabled(!draft.canSave || importingPhotos || recognizing)
                         .accessibilityIdentifier("saveDocument")
                 }
             }
@@ -153,18 +185,20 @@ struct DocumentEditorView: View {
                 DocumentScannerView { pages in
                     pages.forEach { addAttachment($0, kind: .image, pageCount: 1) }
                     showingScanner = false
+                    if !pages.isEmpty { autofill() }
                 } onCancel: {
                     showingScanner = false
                 }
                 .ignoresSafeArea()
             }
             .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.image, .pdf], allowsMultipleSelection: true) {
-                importFiles($0)
+                if importFiles($0) { autofill() }
             }
             .onChange(of: photoItems) { _, items in loadPhotos(items) }
             .sheet(item: $suggestionResult) { result in
                 SuggestionsView(result: result, type: draft.type) {
                     draft.applyScan($0, holders: holders)
+                    autofillStatus = nil  // the user has now reviewed every suggestion
                 }
             }
             .alert("Something Went Wrong", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
@@ -203,6 +237,12 @@ struct DocumentEditorView: View {
             }
             .disabled(importingPhotos)
             Button { showingImporter = true } label: { Label("Import from Files", systemImage: "folder") }
+            if let autofillStatus {
+                autofillStatus.label
+                    .font(.footnote)
+                    .foregroundStyle(autofillStatus.isWarning ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    .accessibilityIdentifier("autofillStatus")
+            }
             if hasNewAttachments {
                 Button(action: recognize) {
                     HStack {
@@ -237,6 +277,7 @@ struct DocumentEditorView: View {
         importingPhotos = true
         Task {
             defer { importingPhotos = false }
+            var added = false
             for item in items {
                 guard let data = try? await item.loadTransferable(type: Data.self),
                     let jpeg = ImageProcessing.normalizedJPEG(data)
@@ -245,13 +286,17 @@ struct DocumentEditorView: View {
                     continue
                 }
                 addAttachment(jpeg, kind: .image, pageCount: 1)
+                added = true
             }
             photoItems = []
+            if added { autofill() }
         }
     }
 
-    private func importFiles(_ result: Result<[URL], Error>) {
-        guard case .success(let urls) = result else { return }
+    /// Returns whether anything was added.
+    private func importFiles(_ result: Result<[URL], Error>) -> Bool {
+        guard case .success(let urls) = result else { return false }
+        let before = draft.attachments.count
         for url in urls {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -271,15 +316,43 @@ struct DocumentEditorView: View {
                 errorMessage = String(localized: "\(url.lastPathComponent) isn't a supported image.")
             }
         }
+        return draft.attachments.count > before
     }
 
+    /// Review sheet: every suggestion, including ones that differ from what the user entered.
     private func recognize() {
+        runRecognition { suggestionResult = $0 }
+    }
+
+    /// After new scans or files arrive: fill what is safe to fill (see `DocumentDraft.autofill`) without asking,
+    /// and say what happened. Only problems open a sheet.
+    private func autofill() {
+        runRecognition { result in
+            if result.differentCards {
+                autofillStatus = nil
+                suggestionResult = result
+                return
+            }
+            let (filled, skipped) = draft.autofill(result.suggestions, holders: holders)
+            autofillStatus = AutofillStatus(filled: filled, skipped: skipped, foundText: result.foundText)
+        }
+    }
+
+    /// Recognizes all newly added attachments. A newer run replaces one still in progress, and a result is
+    /// dropped if the attachments changed meanwhile (e.g. a wrong scan was deleted), so it never fills the
+    /// draft from a file that is no longer attached.
+    private func runRecognition(_ completion: @escaping (SuggestionResult) -> Void) {
+        recognition?.cancel()
         recognizing = true
         let attachments = draft.attachments.filter { $0.newData != nil }
-        Task {
-            let result = await OCRService.suggestions(from: attachments, for: draft.type, today: ISODay.today)
+        let ids = Set(attachments.map(\.id))
+        let type = draft.type
+        recognition = Task {
+            let result = await OCRService.suggestions(from: attachments, for: type, today: ISODay.today)
+            guard !Task.isCancelled else { return }
             recognizing = false
-            suggestionResult = result
+            guard Set(draft.attachments.filter { $0.newData != nil }.map(\.id)) == ids else { return }
+            completion(result)
         }
     }
 

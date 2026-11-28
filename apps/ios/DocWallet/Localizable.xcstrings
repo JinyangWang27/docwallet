@@ -315,6 +315,34 @@
         }
       }
     },
+    "%lld scanned details differ from what you entered and weren't used. Tap Suggest Details from Scan to compare.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld scanned detail differs from what you entered and wasn't used. Tap Suggest Details from Scan to compare."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld scanned details differ from what you entered and weren't used. Tap Suggest Details from Scan to compare."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有 %lld 项扫描结果与你已填写的内容不同，未被使用。点按“从扫描件识别信息”进行比较。"
+          }
+        }
+      }
+    },
     "%lld seconds": {
       "localizations": {
         "zh-Hans": {
@@ -947,6 +975,16 @@
         }
       }
     },
+    "Custom Reminder": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义提醒"
+          }
+        }
+      }
+    },
     "Custom field": {
       "localizations": {
         "zh-Hans": {
@@ -963,6 +1001,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "自定义字段"
+          }
+        }
+      }
+    },
+    "Custom…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义…"
           }
         }
       }
@@ -1037,6 +1085,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "结婚日期"
+          }
+        }
+      }
+    },
+    "Days before expiry": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "到期前天数"
           }
         }
       }
@@ -1327,6 +1385,16 @@
         }
       }
     },
+    "Enter a number of days from %lld to %lld.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入 %1$lld 到 %2$lld 之间的天数。"
+          }
+        }
+      }
+    },
     "Erase All Data": {
       "localizations": {
         "zh-Hans": {
@@ -1541,6 +1609,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "文件缺失"
+          }
+        }
+      }
+    },
+    "Filled %lld details from the scan. Check each one against your document.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Filled %lld detail from the scan. Check it against your document."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Filled %lld details from the scan. Check each one against your document."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已从扫描件填入 %lld 项信息，请逐项与证件核对。"
           }
         }
       }
@@ -2749,6 +2845,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "安全"
+          }
+        }
+      }
+    },
+    "Set": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设定"
           }
         }
       }

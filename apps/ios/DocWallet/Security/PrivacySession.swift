@@ -56,5 +56,7 @@ enum AppSettings {
     }
 
     static let reminderChoices = [7, 14, 30, 60, 90]
+    /// Range for a custom reminder: up to a year ahead (renewals and 6-month validity rules need lead time).
+    static let customReminderRange = 1...365
     static let clipboardChoices = [30, 60, 120, 300]
 }

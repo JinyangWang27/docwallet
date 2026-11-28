@@ -31,6 +31,13 @@ FIELD_LABELS = {
 }
 
 ZH = {
+    "%lld scanned details differ from what you entered and weren't used. Tap Suggest Details from Scan to compare.": "有 %lld 项扫描结果与你已填写的内容不同，未被使用。点按“从扫描件识别信息”进行比较。",
+    "Custom Reminder": "自定义提醒",
+    "Custom…": "自定义…",
+    "Days before expiry": "到期前天数",
+    "Enter a number of days from %lld to %lld.": "请输入 %1$lld 到 %2$lld 之间的天数。",
+    "Filled %lld details from the scan. Check each one against your document.": "已从扫描件填入 %lld 项信息，请逐项与证件核对。",
+    "Set": "设定",
     "%@ couldn't be read.": "无法读取 %@。",
     "%@ expires on %@.": "%1$@ 将于 %2$@ 到期。",
     "%@ isn't a readable PDF.": "%@ 不是可读取的 PDF。",
@@ -282,6 +289,12 @@ ZH = {
 
 # English plural forms for count strings (Chinese has no plural inflection).
 EN_PLURALS = {
+    "Filled %lld details from the scan. Check each one against your document.": (
+        "Filled %lld detail from the scan. Check it against your document.",
+        "Filled %lld details from the scan. Check each one against your document."),
+    "%lld scanned details differ from what you entered and weren't used. Tap Suggest Details from Scan to compare.": (
+        "%lld scanned detail differs from what you entered and wasn't used. Tap Suggest Details from Scan to compare.",
+        "%lld scanned details differ from what you entered and weren't used. Tap Suggest Details from Scan to compare."),
     "%lld days before": ("%lld day before", "%lld days before"),
     "%lld days before expiry": ("%lld day before expiry", "%lld days before expiry"),
     "%lld days left": ("%lld day left", "%lld days left"),

@@ -68,6 +68,43 @@ final class DraftTests: XCTestCase {
         XCTAssertNil(draft.newHolderName)
     }
 
+    func testAutofillNeverOverwritesWhatTheUserTyped() {
+        let scan = suggestFields(documentType: .passport, ocrText: Fixture.mrz, today: "2026-01-01")
+        let draft = DocumentDraft(type: .passport, holderID: nil, defaultReminderDays: 30)
+        draft.set("surname", "TYPED")
+        let result = draft.autofill(scan, holders: [])
+        XCTAssertEqual(result.skipped, 1, "only the typed surname is skipped")
+        XCTAssertEqual(result.filled, scan.count - 1)
+        XCTAssertEqual(draft.fields.first { $0.key == "surname" }!.value, "TYPED")
+        let number = draft.fields.first { $0.key == "document_number" }!
+        XCTAssertEqual(number.value, Fixture.passportNumber)
+        XCTAssertTrue(number.fromScan, "auto-filled values are flagged for checking")
+
+        // A rescan may replace an earlier scan's untouched value, but not one the user corrected.
+        draft.set("document_number", "CORRECTED")
+        let again = draft.autofill(scan, holders: [])
+        XCTAssertEqual(draft.fields.first { $0.key == "document_number" }!.value, "CORRECTED")
+        XCTAssertEqual(again.skipped, 2)
+    }
+
+    func testAutofillLeavesAgreeingManualValuesManual() {
+        let scan = suggestFields(documentType: .passport, ocrText: Fixture.mrz, today: "2026-01-01")
+        let number = scan.first { $0.key == "document_number" }!.value
+        let draft = DocumentDraft(type: .passport, holderID: nil, defaultReminderDays: 30)
+        draft.set("document_number", number)
+        let result = draft.autofill(scan, holders: [])
+        XCTAssertEqual(result.skipped, 0, "agreeing is not a conflict")
+        XCTAssertEqual(result.filled, scan.count - 1)
+        XCTAssertFalse(draft.fields.first { $0.key == "document_number" }!.fromScan, "still the user's value")
+
+        // So a later, different scan can't replace it.
+        let misread = scan.map { s in
+            s.key == "document_number" ? FieldSuggestion(key: s.key, value: "MISREAD1", verified: false) : s
+        }
+        XCTAssertEqual(draft.autofill(misread, holders: []).skipped, 1)
+        XCTAssertEqual(draft.fields.first { $0.key == "document_number" }!.value, number)
+    }
+
     func testScanSuggestionsStayFlaggedUntilEdited() {
         let draft = DocumentDraft(type: .passport, holderID: UUID(), defaultReminderDays: 30)
         draft.apply(suggestFields(documentType: .passport, ocrText: Fixture.mrz, today: "2026-01-01"))
