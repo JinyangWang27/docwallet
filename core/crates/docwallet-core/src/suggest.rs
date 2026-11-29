@@ -47,6 +47,14 @@ pub fn suggest_fields(document_type: DocumentType, ocr_text: &str, today: Date) 
             push("sex", sex.into(), true);
         }
     }
+    // A name after "姓名" (Chinese ID cards, licences). After the MRZ, whose names win.
+    if let Some(name) = find_cn_name(ocr_text) {
+        let (surname, given) = split_cn_name(&name);
+        if let Some(surname) = surname {
+            push("surname", surname, false);
+        }
+        push("given_names", given, false);
+    }
     if let Some((issue, expiry)) = find_validity_period(ocr_text) {
         push("issue_date", issue.to_string(), false);
         if let Some(expiry) = expiry {
@@ -353,6 +361,90 @@ fn find_cn_resident_id(text: &str, today: Date) -> Option<(String, Date)> {
         )?;
         (birth <= today).then_some((number, birth))
     })
+}
+
+/// Labels printed on Chinese documents. A name never runs into one of them.
+const CN_LABELS: &[&str] = &[
+    "性别",
+    "民族",
+    "出生",
+    "住址",
+    "公民身份号码",
+    "国籍",
+    "签发机关",
+    "有效期限",
+];
+
+/// Common two-character Chinese surnames. Any other name takes its first character as the surname.
+const CN_COMPOUND_SURNAMES: &[&str] = &[
+    "欧阳", "司马", "上官", "诸葛", "东方", "皇甫", "尉迟", "公孙", "慕容", "长孙", "宇文", "司徒", "司空",
+    "夏侯", "轩辕", "令狐", "钟离", "独孤", "南宫", "西门", "端木", "百里", "呼延", "澹台", "公羊", "赫连",
+    "第五", "闻人", "申屠", "太史", "拓跋", "鲜于", "万俟", "濮阳", "左丘", "东郭", "梁丘", "乐正", "仲孙",
+];
+
+fn is_han(c: char) -> bool {
+    matches!(c, '\u{4E00}'..='\u{9FFF}' | '\u{3400}'..='\u{4DBF}' | '\u{20000}'..='\u{2EBEF}')
+}
+
+/// The name after a "姓名" label, on the same line or alone on the next. OCR may space out the characters
+/// and keep an English label ("姓名 Name 张 三"). Han characters only, with the middle dot of transliterated
+/// names (OCR reads it as one of several dots); two to twenty characters, ending before any other label.
+fn find_cn_name(text: &str) -> Option<String> {
+    let lines: Vec<String> = text
+        .lines()
+        .map(|l| {
+            l.chars()
+                .filter(|c| !c.is_whitespace())
+                .map(|c| {
+                    if matches!(c, '•' | '・' | '‧' | '∙' | '･') {
+                        '·'
+                    } else {
+                        c
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    let take = |s: &str| -> Option<String> {
+        let end = CN_LABELS
+            .iter()
+            .filter_map(|l| s.find(l))
+            .min()
+            .unwrap_or(s.len());
+        let name: String = s[..end].chars().take_while(|&c| is_han(c) || c == '·').collect();
+        let name = name.trim_matches('·');
+        (2..=20)
+            .contains(&name.chars().filter(|&c| is_han(c)).count())
+            .then(|| name.to_string())
+    };
+    lines.iter().enumerate().find_map(|(i, line)| {
+        let p = line.find("姓名")?;
+        let after = line[p + "姓名".len()..]
+            .trim_start_matches(|c: char| c.is_ascii_alphabetic() || matches!(c, ':' | '：' | '/'));
+        if !after.is_empty() {
+            return take(after);
+        }
+        // Alone on the next line: the whole line is the name.
+        let next = lines.get(i + 1)?;
+        take(next).filter(|name| name.chars().count() == next.chars().count())
+    })
+}
+
+/// Surname and given names of a Chinese name. A transliterated name with a middle dot ("买买提·艾力") has no
+/// surname to split off, so it is all given names.
+fn split_cn_name(name: &str) -> (Option<String>, String) {
+    if name.contains('·') {
+        return (None, name.to_string());
+    }
+    let surname_len = match CN_COMPOUND_SURNAMES.iter().find(|s| name.starts_with(*s)) {
+        Some(s) if name.chars().count() > 2 => s.chars().count(),
+        _ => 1,
+    };
+    let split = name
+        .char_indices()
+        .nth(surname_len)
+        .map_or(name.len(), |(i, _)| i);
+    (Some(name[..split].to_string()), name[split..].to_string())
 }
 
 /// `YYYY.MM.DD` at the start of `s` (not followed by another digit), and the rest of `s`.
@@ -728,6 +820,50 @@ mod tests {
         // Only for national ID cards.
         let s = suggest_fields(DocumentType::DrivingLicence, &id, today());
         assert!(s.is_empty(), "{s:?}");
+    }
+
+    #[test]
+    fn cn_names() {
+        let id = cn_id("19900307", "123");
+        let names = |ocr: &str| {
+            let s = suggest_fields(DocumentType::NationalId, ocr, today());
+            let get = |k: &str| {
+                s.iter()
+                    .find(|x| x.key == k)
+                    .map(|x| (x.value.clone(), x.verified))
+            };
+            (get("surname"), get("given_names"))
+        };
+        let some = |v: &str| Some((v.to_string(), false));
+
+        assert_eq!(
+            names(&format!("姓名 张三\n性别 男 民族 汉\n公民身份号码 {id}")),
+            (some("张"), some("三"))
+        );
+        assert_eq!(names("姓 名 王 小 明"), (some("王"), some("小明")));
+        assert_eq!(names("姓名：欧阳娜娜"), (some("欧阳"), some("娜娜")));
+        assert_eq!(
+            names("姓名 欧阳"),
+            (some("欧"), some("阳")),
+            "a two-character name has a one-character surname"
+        );
+        assert_eq!(names("姓名 Name 李四"), (some("李"), some("四")));
+        assert_eq!(names("姓名\n赵六\n性别 女"), (some("赵"), some("六")));
+        assert_eq!(names("姓名 买买提•艾力"), (None, some("买买提·艾力")));
+        assert_eq!(
+            names("姓名 张三性别男"),
+            (some("张"), some("三")),
+            "stops at the next label"
+        );
+
+        assert_eq!(names("姓名\n性别 男"), (None, None), "a label is not a name");
+        assert_eq!(names("姓名 张"), (None, None), "too short");
+        assert_eq!(names("姓名\nZHANG SAN"), (None, None));
+        assert_eq!(names("张三"), (None, None), "no label");
+
+        // MRZ names win.
+        let s = suggest_fields(DocumentType::Passport, "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<\nL898902C36UTO7408122F1204159ZE184226B<<<<<10\n姓名 张三", today());
+        assert_eq!(s.iter().find(|x| x.key == "surname").unwrap().value, "ERIKSSON");
     }
 
     #[test]
