@@ -6,6 +6,10 @@ struct DocWalletApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var bootstrap = AppBootstrap.start()
 
+    init() {
+        _ = AppLanguage.atLaunch
+    }
+
     var body: some Scene {
         WindowGroup {
             switch bootstrap {

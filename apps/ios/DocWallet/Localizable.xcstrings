@@ -835,6 +835,16 @@
         }
       }
     },
+    "Close DocWallet in the app switcher and open it again to switch the language.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在后台关闭卡包并重新打开后切换语言。"
+          }
+        }
+      }
+    },
     "Combine": {
       "localizations": {
         "zh-Hans": {
@@ -2015,6 +2025,16 @@
         }
       }
     },
+    "Language": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "语言"
+          }
+        }
+      }
+    },
     "Last backup": {
       "localizations": {
         "zh-Hans": {
@@ -3113,6 +3133,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "姓"
+          }
+        }
+      }
+    },
+    "System": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随系统"
+          }
+        }
+      }
+    },
+    "System uses your iPhone's language.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“跟随系统”使用 iPhone 的语言设置。"
           }
         }
       }

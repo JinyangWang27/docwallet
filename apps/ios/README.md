@@ -31,7 +31,8 @@ documents, especially the section on key loss and backups.
 - Search, category/holder chips, status filter, sorting.
 - Privacy cover in the app switcher. Revealed values are cleared when the app goes to the background.
 - Password-encrypted backup export and restore.
-- English and Simplified Chinese (String Catalog).
+- English and Simplified Chinese (String Catalog). Follows the iPhone's language, or the language chosen in Settings
+  (applies the next time the app opens).
 
 ## Requirements
 

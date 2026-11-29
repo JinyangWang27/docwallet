@@ -12,6 +12,7 @@ struct SettingsView: View {
     @State private var showingRestorePicker = false
     @State private var confirmErase = false
     @State private var eraseFailed = false
+    @State private var language = AppLanguage.stored()
 
     private var changedSinceBackup: Int {
         guard lastBackup > 0 else { return 0 }
@@ -21,6 +22,27 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Picker("Language", selection: $language) {
+                        ForEach(AppLanguage.allCases) { language in
+                            if let name = language.nativeName {
+                                Text(verbatim: name).tag(language)
+                            } else {
+                                Text("System").tag(language)
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("languagePicker")
+                    .onChange(of: language) { AppLanguage.store(language) }
+                } footer: {
+                    if language != AppLanguage.atLaunch {
+                        Text("Close DocWallet in the app switcher and open it again to switch the language.")
+                            .foregroundStyle(.orange)
+                    } else {
+                        Text("System uses your iPhone's language.")
+                    }
+                }
+
                 Section {
                     ReminderDaysPicker(
                         title: "Default reminder",

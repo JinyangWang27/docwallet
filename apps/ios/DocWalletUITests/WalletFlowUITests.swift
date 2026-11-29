@@ -5,7 +5,9 @@ import XCTest
 final class WalletFlowUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    private func launch(reset: Bool, language: String? = nil) -> XCUIApplication {
+    /// Tests run in English unless they pass another language; `nil` uses the app's own language setting
+    /// (so a choice left behind by `testLanguageSetting` can't leak into other tests).
+    private func launch(reset: Bool, language: String? = "en") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["DOCWALLET_DATA_SUFFIX"] = "UITests"
         if reset { app.launchArguments.append("-resetTestData") }
@@ -148,6 +150,51 @@ final class WalletFlowUITests: XCTestCase {
         app.buttons["type.passport"].tap()
         XCTAssertTrue(app.staticTexts["护照号码"].waitForExistence(timeout: 5), "field labels from the core are localized")
         snapshot(app, "zh-editor")
+    }
+
+    /// The choice is made in an English session (the launch argument wins over the stored choice), so the menus can
+    /// be found by their English labels whatever the simulator's language or a choice left by an earlier run; its
+    /// effect is checked in launches without the argument.
+    func testLanguageSetting() {
+        chooseLanguage("System")
+        let system = getStartedLabel()
+
+        // Switch to whichever language the system isn't using, so the check can't pass by accident.
+        let (option, expected) = system == "开始使用" ? ("English", "Get Started") : ("简体中文", "开始使用")
+        let app = chooseLanguage(option)
+        XCTAssertTrue(app.staticTexts["Close DocWallet in the app switcher and open it again to switch the language."].exists)
+        XCTAssertEqual(getStartedLabel(), expected, "the choice applies on the next launch")
+
+        chooseLanguage("System")
+        XCTAssertEqual(getStartedLabel(), system, "back to the system language")
+    }
+
+    private func getStartedLabel() -> String {
+        let app = launch(reset: true, language: nil)
+        XCTAssertTrue(app.buttons["getStarted"].waitForExistence(timeout: 10))
+        return app.buttons["getStarted"].label
+    }
+
+    @discardableResult
+    private func chooseLanguage(_ option: String) -> XCUIApplication {
+        let app = launch(reset: true)
+        onboard(app)
+        app.buttons["moreMenu"].tap()
+        app.buttons["Settings"].tap()
+        let picker = app.buttons["languagePicker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.tap()
+        app.buttons[option].tap()
+        return app
+    }
+
+    private func onboard(_ app: XCUIApplication) {
+        let name = app.textFields["onboardingName"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap()
+        name.typeText("Test")
+        app.buttons["getStarted"].tap()
+        XCTAssertTrue(app.buttons["addDocument"].firstMatch.waitForExistence(timeout: 5))
     }
 
     private func snapshot(_ app: XCUIApplication, _ name: String) {

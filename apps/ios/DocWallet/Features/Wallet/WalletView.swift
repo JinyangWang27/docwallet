@@ -137,6 +137,7 @@ struct WalletView: View {
             } label: {
                 Label("More", systemImage: "ellipsis.circle")
             }
+            .accessibilityIdentifier("moreMenu")
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             if !documents.isEmpty {
