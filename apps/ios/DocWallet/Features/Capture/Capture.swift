@@ -48,9 +48,21 @@ enum OCRService {
     static let maxPDFPages = 4
 
     /// One text per attachment, so cards from different attachments can be told apart.
-    static func recognizeText(in attachments: [DraftAttachment]) async -> [String] {
+    ///
+    /// Each page is read for Latin text first, which reads MRZs and numbers best. A page without an MRZ is read
+    /// again for Simplified Chinese (names and labels on Chinese ID cards and licences), and that text is added
+    /// after the first, so values found in both come from the Latin pass.
+    static func recognizeText(in attachments: [DraftAttachment], today: IsoDate) async -> [String] {
         await Task.detached(priority: .userInitiated) {
-            attachments.map { images(from: $0).map(recognize).joined(separator: "\n") }
+            attachments.map { attachment in
+                images(from: attachment).map { image in
+                    let latin = recognize(image, languages: ["en-US"])
+                    guard parseMrz(text: latin, today: today) == nil else { return latin }
+                    let chinese = recognize(image, languages: ["zh-Hans", "en-US"])
+                    return [latin, chinese].filter { !$0.isEmpty }.joined(separator: "\n")
+                }
+                .joined(separator: "\n")
+            }
         }.value
     }
 
@@ -59,7 +71,7 @@ enum OCRService {
     static func suggestions(
         from attachments: [DraftAttachment], for type: DocumentType, today: IsoDate
     ) async -> SuggestionResult {
-        let texts = await recognizeText(in: attachments)
+        let texts = await recognizeText(in: attachments, today: today)
         let text = texts.joined(separator: "\n")
         let differentCards = containsDifferentCards(texts, today: today)
         let suggestions = differentCards ? [] : suggestFields(documentType: type, ocrText: text, today: today)
@@ -91,9 +103,10 @@ enum OCRService {
     }
 
     /// Lines ordered top to bottom.
-    private static func recognize(_ image: CGImage) -> String {
+    private static func recognize(_ image: CGImage, languages: [String]) -> String {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
+        request.recognitionLanguages = languages
         // Language correction "fixes" MRZ fillers and document numbers into words.
         request.usesLanguageCorrection = false
         do {

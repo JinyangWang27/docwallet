@@ -22,13 +22,34 @@ final class OCRTests: XCTestCase {
 
     func testScanToVerifiedPassportSuggestions() async throws {
         let attachment = DraftAttachment(kind: .image, label: "Front", pageCount: 1, newData: renderPassportPage())
-        let text = await OCRService.recognizeText(in: [attachment]).joined(separator: "\n")
+        let text = await OCRService.recognizeText(in: [attachment], today: "2026-01-01").joined(separator: "\n")
         XCTAssertFalse(text.isEmpty)
         let suggestions = suggestFields(documentType: .passport, ocrText: text, today: "2026-01-01")
         let number = try XCTUnwrap(suggestions.first { $0.key == "document_number" }, "OCR text:\n\(text)")
         XCTAssertEqual(number.value, Fixture.passportNumber)
         XCTAssertTrue(number.verified)
         XCTAssertEqual(suggestions.first { $0.key == "date_of_birth" }?.value, "1974-08-12")
+    }
+
+    /// A synthetic Chinese resident ID front (fake name, synthetic number): the name needs the Chinese pass.
+    func testChineseIDCardNameNumberAndBirthDate() async throws {
+        let lines = ["姓名  王小明", "性别  男    民族  汉", "出生  1990 年 3 月 7 日", "公民身份号码  110101199003071233"]
+        let font = UIFont.systemFont(ofSize: 40)
+        let size = CGSize(width: 1100, height: 420)
+        let image = UIGraphicsImageRenderer(size: size).image { ctx in
+            UIColor.white.setFill()
+            ctx.fill(CGRect(origin: .zero, size: size))
+            for (i, line) in lines.enumerated() {
+                (line as NSString).draw(at: CGPoint(x: 40, y: 50 + CGFloat(i) * 90), withAttributes: [.font: font, .foregroundColor: UIColor.black])
+            }
+        }
+        let attachment = DraftAttachment(kind: .image, label: "Front", pageCount: 1, newData: image.jpegData(compressionQuality: 0.95)!)
+        let result = await OCRService.suggestions(from: [attachment], for: .nationalId, today: "2026-01-01")
+        let value = { (key: String) in result.suggestions.first { $0.key == key }?.value }
+        XCTAssertEqual(value("surname"), "王", "\(result.suggestions)")
+        XCTAssertEqual(value("given_names"), "小明")
+        XCTAssertEqual(value("document_number"), "110101199003071233")
+        XCTAssertEqual(value("date_of_birth"), "1990-03-07")
     }
 
     func testSplitMRZPiecesAreRejoinedPerRow() {
