@@ -287,7 +287,8 @@ fn parse_lines(format: MrzFormat, lines: &[String], today: Date) -> MrzResult {
 
 fn clean_line(line: &str) -> String {
     line.to_uppercase()
-        .replace(['«', '‹'], "<")
+        // Chinese OCR reads the filler as the kana "く" (or a full-width bracket).
+        .replace(['«', '‹', 'く', '〈', '＜'], "<")
         .chars()
         .filter(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '<')
         .collect()

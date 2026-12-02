@@ -1,0 +1,25 @@
+CARTE EUROPÉENNE D'ASSURANCE MALADIE
+FR
+3 Nom
+DURAND
+4 Prénom
+JULIETTE
+5 Date de naissance 6 Numéro d'identification personnel
+05/12/1945 2 45 12 75 033 057 23
+7 Numéro d'identification de l'institution
+1234567890 - CPAM XXXXXXXX
+8 Numéro d'identification de la carte 9 Date d'expiration
+12345678901234567890 07/07/2020
+
+CARTE EUROPEENNE D'ASSURANCE MALADIE
+FR
+3 Nom
+DURAND
+4 Prenom
+JULIETTE
+5 Date de naissance 6 Numero d'identification personnel
+05/12/1945 245 12 75 033 057 23
+7 Numero d'identification de V'institution
+1234567890 - CPAM XXXXXXXX
+8 Numero d'identification de la carte 9 Date d'expiration
+12345678901234567890 07/07/2020

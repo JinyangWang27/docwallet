@@ -62,8 +62,30 @@ pub fn suggest_fields(document_type: DocumentType, ocr_text: &str, today: Date) 
         }
     }
     // After the MRZ, so checked values win; fills only what the MRZ lacks (or everything without one).
-    push_labelled(ocr_text, &mut push);
+    // A passport's own number is its document number; on a visa it's the holder's passport.
+    push_labelled(ocr_text, &mut |key: &str, value, verified| {
+        let key = match (document_type, key) {
+            (DocumentType::Passport, "passport_number") => "document_number",
+            _ => key,
+        };
+        push(key, value, verified)
+    });
+    // After labelled dates, so a date printed beside its own label wins.
+    push_paired_dates(ocr_text, &mut push);
     push_labelled_places(ocr_text, &mut push);
+    push_labelled_names(ocr_text, &mut push);
+    push_sex(ocr_text, &mut push);
+    if document_type == DocumentType::Visa {
+        push_visa_fields(ocr_text, &mut push);
+    }
+    if document_type == DocumentType::NationalId {
+        if let Some((number, verified)) = find_emirates_id(ocr_text) {
+            push("document_number", number, verified);
+        }
+    }
+    if document_type == DocumentType::InsuranceCard {
+        push_ehic_fields(ocr_text, &mut push);
+    }
     if document_type == DocumentType::DrivingLicence {
         push_numbered_licence_fields(ocr_text, &mut push);
     }
@@ -113,7 +135,7 @@ fn push_mrz(m: &MrzResult, push: &mut impl FnMut(&str, String, bool)) {
 /// Lowercase, unaccented labels per field, for documents (or fields) without an MRZ. English first, then
 /// what the same field is called on German, French, Spanish, Italian, Dutch and Portuguese documents.
 /// Labels of up to four letters ("dob", "exp") only count as whole words.
-const LABELS: [(&str, &[&str]); 4] = [
+const LABELS: [(&str, &[&str]); 5] = [
     (
         "date_of_birth",
         &[
@@ -171,12 +193,22 @@ const LABELS: [(&str, &[&str]); 4] = [
             "data de validade",
             "geldig tot",
             "有效期至",
+            "enter before",
+            "请于此前入境",
         ],
     ),
     (
         "document_number",
-        &["license no", "licence no", "license number", "licence number"],
+        &[
+            "license no",
+            "licence no",
+            "license number",
+            "licence number",
+            "document no",
+            "documentnummer",
+        ],
     ),
+    ("passport_number", &["passport no", "护照号码"]),
 ];
 
 /// Lowercase without the accents of western European labels, so "Gültig bis" and OCR's "Gultig bis"
@@ -196,6 +228,25 @@ fn fold_label_text(line: &str) -> String {
             other => other,
         })
         .collect()
+}
+
+/// The byte offset in `line` of byte offset `b` in `fold_label_text(line)`. Folding maps character to
+/// character (accents dropped, so byte lengths differ), so offsets carry over by character count.
+fn unfolded_offset(line: &str, folded: &str, b: usize) -> usize {
+    let n = folded.get(..b).map_or(0, |f| f.chars().count());
+    line.char_indices().nth(n).map_or(line.len(), |(i, _)| i)
+}
+
+/// Whether a row holds any known field label.
+fn has_field_label(line: &str) -> bool {
+    let folded = fold_label_text(line);
+    LABELS
+        .iter()
+        .chain(PLACE_LABELS.iter())
+        .chain(NAME_LABELS.iter())
+        .flat_map(|(_, labels)| labels.iter())
+        .chain(BOUNDARY_LABELS.iter())
+        .any(|l| label_positions(&folded, l).next().is_some())
 }
 
 /// Positions where `label` occurs in `line`. Short labels must stand alone as a word: "exp" is not a
@@ -224,7 +275,7 @@ fn push_labelled(text: &str, push: &mut impl FnMut(&str, String, bool)) {
     };
     for (key, labels) in LABELS {
         let find = |s: &str| {
-            if key == "document_number" {
+            if key.ends_with("number") {
                 find_labelled_number(s)
             } else {
                 find_date(s)
@@ -354,12 +405,20 @@ fn push_labelled_places(text: &str, push: &mut impl FnMut(&str, String, bool)) {
                 .filter(|&p| p >= end)
                 .min()
                 .unwrap_or(folded.len());
-            // `fold_label_text` maps character to character, so offsets carry over by character count.
-            let original = |b: usize| {
-                let n = folded[..b].chars().count();
-                line.char_indices().nth(n).map_or(line.len(), |(i, _)| i)
-            };
-            let inline = line.get(original(end)..original(stop)).unwrap_or("");
+            let inline = line
+                .get(unfolded_offset(line, &folded, end)..unfolded_offset(line, &folded, stop))
+                .unwrap_or("");
+            // After a slash: "上海/Shanghai", but not a label's translation, even cut short by OCR
+            // ("… /Date of expir").
+            let after_slash = inline.rsplit(['/', '／']).next().unwrap_or("");
+            let first = fold_label_text(after_slash.split_whitespace().next().unwrap_or(""));
+            let is_label = LABELS
+                .iter()
+                .chain(PLACE_LABELS.iter())
+                .chain(NAME_LABELS.iter())
+                .flat_map(|(_, labels)| labels.iter())
+                .any(|l| !first.is_empty() && l.split_whitespace().next() == Some(first.as_str()));
+            let inline = if is_label { "" } else { inline };
             place_in(inline, true).or_else(|| {
                 lines[i + 1..]
                     .iter()
@@ -371,6 +430,329 @@ fn push_labelled_places(text: &str, push: &mut impl FnMut(&str, String, bool)) {
         if let Some(value) = value {
             push(key, value, false);
         }
+    }
+}
+
+/// Rows naming two dates side by side ("Date of Expiry   Date of Issue") over a row with two dates: each
+/// date goes to the label above it, in order. `push_labelled` can't read these, since a second label on the
+/// row hides the row below. Never verified.
+fn push_paired_dates(text: &str, push: &mut impl FnMut(&str, String, bool)) {
+    let lines: Vec<&str> = text.lines().collect();
+    for pair in lines.windows(2) {
+        // A header row holds labels only; a row with its own dates is read label by label.
+        if !all_dates(pair[0]).is_empty() {
+            continue;
+        }
+        let folded = fold_label_text(pair[0]);
+        let mut found: Vec<(usize, &str)> = Vec::new();
+        for (key, labels) in LABELS
+            .iter()
+            .filter(|(k, _)| k.ends_with("date") || *k == "date_of_birth")
+        {
+            if let Some(p) = labels
+                .iter()
+                .filter_map(|l| label_positions(&folded, l).next())
+                .min()
+            {
+                found.push((p, key));
+            }
+        }
+        if found.len() < 2 {
+            continue;
+        }
+        found.sort();
+        if has_field_label(pair[1]) {
+            continue; // labels repeated beside their values: push_labelled reads those
+        }
+        let dates = all_dates(pair[1]);
+        if dates.len() == found.len() {
+            for ((_, key), date) in found.into_iter().zip(dates) {
+                push(key, date, false);
+            }
+        }
+    }
+}
+
+/// Every date in a row, in order: numeric ("27/06/2023"), spaced ("09 MAR 2014") or compact ("09DEC2011").
+fn all_dates(row: &str) -> Vec<String> {
+    let words: Vec<&str> = row.split_whitespace().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < words.len() {
+        if let Some(d) = find_numeric_date(words[i]).or_else(|| compact_month_date(words[i])) {
+            out.push(d);
+            i += 1;
+        } else if let Some(d) = words
+            .get(i..i + 3)
+            .and_then(|w| find_spaced_month_date(&w.join(" ")))
+        {
+            out.push(d);
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Labels of name fields. Kept apart from `LABELS` for the same reason as places.
+const NAME_LABELS: [(&str, &[&str]); 2] = [
+    (
+        "surname",
+        &[
+            "surname",
+            "naam",
+            "nachname",
+            "apellidos",
+            "cognome",
+            "achternaam",
+        ],
+    ),
+    (
+        "given_names",
+        &[
+            "given names",
+            "voornamen",
+            "vornamen",
+            "prenom",
+            "nombre",
+            "prenoms",
+        ],
+    ),
+];
+
+/// A name in Latin letters after its label, or alone on the row below ("naam / surname" over "De Bruijn").
+/// Never verified.
+fn push_labelled_names(text: &str, push: &mut impl FnMut(&str, String, bool)) {
+    let lines: Vec<&str> = text.lines().collect();
+    let name_in = |s: &str| -> Option<String> {
+        let s = s.trim_matches(|c: char| c.is_whitespace() || ":.-/".contains(c));
+        let letter = |c: char| c.is_alphabetic() && (c as u32) < 0x250;
+        (s.chars().filter(|&c| letter(c)).count() >= 2
+            && s.starts_with(|c: char| letter(c) && c.is_uppercase())
+            && s.chars().all(|c| letter(c) || " '-".contains(c)))
+        .then(|| s.to_string())
+    };
+    // Whole words only: "naam" must not match the end of "Voornaam".
+    let word_positions = |folded: &str, label: &str| -> Vec<usize> {
+        folded
+            .match_indices(label)
+            .map(|(p, _)| p)
+            .filter(|&p| {
+                let before = folded[..p].chars().next_back();
+                let after = folded[p + label.len()..].chars().next();
+                !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+            })
+            .collect()
+    };
+    for (key, labels) in NAME_LABELS {
+        let value = lines.iter().enumerate().find_map(|(i, line)| {
+            let folded = fold_label_text(line);
+            let end = labels
+                .iter()
+                .flat_map(|l| word_positions(&folded, l).into_iter().map(move |p| p + l.len()))
+                .max()?;
+            // Only when the row is just the label (and its translation): otherwise the next row may
+            // belong to a label beside it.
+            let rest = folded[end..].trim();
+            if !rest.is_empty() && !rest.starts_with([':', '：']) {
+                return None;
+            }
+            // Up to the next field's label: "Surname: DOE Given Names: JANE".
+            let stop = NAME_LABELS
+                .iter()
+                .filter(|(k, _)| *k != key)
+                .chain(LABELS.iter())
+                .chain(PLACE_LABELS.iter())
+                .flat_map(|(_, labels)| labels.iter())
+                .flat_map(|l| word_positions(&folded, l))
+                .filter(|&p| p >= end)
+                .min()
+                .unwrap_or(folded.len());
+            let inline = &line[unfolded_offset(line, &folded, end)..unfolded_offset(line, &folded, stop)];
+            name_in(inline).or_else(|| {
+                lines
+                    .get(i + 1)
+                    .filter(|next| !has_field_label(next))
+                    .and_then(|next| name_in(next))
+            })
+        });
+        if let Some(value) = value {
+            push(key, value, false);
+        }
+    }
+}
+
+/// Sex after its label or on the row below: "Sex : M", "V/F", "女/F". Only a single clear answer.
+fn push_sex(text: &str, push: &mut impl FnMut(&str, String, bool)) {
+    const SEX_LABELS: &[&str] = &["sex", "geslacht", "geschlecht", "sexe", "sexo", "sesso", "性别"];
+    let lines: Vec<&str> = text.lines().collect();
+    let sex_in = |s: &str| -> Option<&'static str> {
+        // "M / F" is one marker: join the slash before taking the first word.
+        let joined = s.replace(" / ", "/").replace("/ ", "/").replace(" /", "/");
+        let word = joined.split_whitespace().next()?;
+        let mut found: Vec<&str> = word
+            .split(['/', '／'])
+            .filter_map(|p| match p.trim_matches(|c: char| ":：".contains(c)) {
+                "M" | "男" => Some("M"),
+                "F" | "女" => Some("F"),
+                "X" => Some("X"),
+                _ => None,
+            })
+            .collect();
+        found.dedup();
+        (found.len() == 1).then(|| found[0])
+    };
+    let value = lines.iter().enumerate().find_map(|(i, line)| {
+        let folded = fold_label_text(line);
+        let end = SEX_LABELS
+            .iter()
+            .flat_map(|l| label_positions(&folded, l).map(move |p| p + l.len()))
+            .max()?;
+        let inline = &line[unfolded_offset(line, &folded, end)..];
+        let inline = inline.trim_start_matches(|c: char| c.is_whitespace() || ":：".contains(c));
+        sex_in(inline).or_else(|| lines.get(i + 1).and_then(|next| sex_in(next)))
+    });
+    if let Some(value) = value {
+        push("sex", value.into(), false);
+    }
+}
+
+/// Visa category and number of entries, printed after their labels: "CATEGORY L ENTRIES M(多)".
+fn push_visa_fields(text: &str, push: &mut impl FnMut(&str, String, bool)) {
+    let after = |labels: &[&str]| -> Option<String> {
+        text.lines().find_map(|line| {
+            let compact: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
+            let folded = fold_label_text(&compact);
+            let end = labels
+                .iter()
+                .find_map(|l| label_positions(&folded, l).next().map(|p| p + l.len()))?;
+            let word = compact
+                .get(end..)?
+                .trim_start_matches(|c: char| c.is_whitespace() || ":：".contains(c))
+                .split_whitespace()
+                .next()?;
+            let code: String = word.chars().take_while(char::is_ascii_alphanumeric).collect();
+            (1..=3).contains(&code.len()).then(|| code.to_uppercase())
+        })
+    };
+    if let Some(category) = after(&["category", "签证种类"]) {
+        push("visa_type", category, false);
+    }
+    if let Some(entries) = after(&["entries", "次 数", "次数"]) {
+        push("entries", entries, false);
+    }
+}
+
+/// An Emirates ID number, `784-YYYY-NNNNNNN-C`; verified when its Luhn check digit holds.
+fn find_emirates_id(text: &str) -> Option<(String, bool)> {
+    // Of several OCR passes, prefer a reading whose check digit holds.
+    let candidates: Vec<(String, bool)> = text
+        .split_whitespace()
+        .filter_map(|w| {
+            let parts: Vec<&str> = w.split('-').collect();
+            let shape = [3, 4, 7, 1];
+            let ok = parts.len() == 4
+                && parts[0] == "784"
+                && parts
+                    .iter()
+                    .zip(shape)
+                    .all(|(p, n)| p.len() == n && p.chars().all(|c| c.is_ascii_digit()));
+            ok.then(|| {
+                let digits: String = parts.concat();
+                let verified = luhn_valid(&digits);
+                (w.to_string(), verified)
+            })
+        })
+        .collect();
+    candidates.iter().find(|c| c.1).or(candidates.first()).cloned()
+}
+
+/// The European Health Insurance Card numbers its fields the same in every language: 3 surname,
+/// 4 given names, 5 date of birth, 6 personal number, 7 institution, 8 card number, 9 expiry. Each label
+/// row (a tag starting the row, or several) has its values on the row below. Never verified.
+fn push_ehic_fields(text: &str, push: &mut impl FnMut(&str, String, bool)) {
+    let lines: Vec<&str> = text.lines().collect();
+    // Tags on a row: "3. Name", "Vornamen 5. Geburtsdatum", "6 Numéro … 7 Numéro …".
+    let tags = |line: &str| -> Vec<u8> {
+        line.split_whitespace()
+            .filter_map(|w| w.trim_end_matches('.').parse::<u8>().ok())
+            .filter(|n| (3..=9).contains(n))
+            .collect()
+    };
+    let has_label_word = |line: &str| line.chars().any(|c| c.is_alphabetic() && c.is_lowercase());
+    let mut surname = None;
+    let mut given = None;
+    for (i, line) in lines.iter().enumerate() {
+        let Some(next) = lines.get(i + 1) else { break };
+        let folded = fold_label_text(line);
+        let row_tags = tags(line);
+        // Rows of labels have lowercase words; value rows are capitals and digits.
+        if !has_label_word(line) || has_label_word(next) && !next.contains(" - ") {
+            continue;
+        }
+        // The name up to a value beside it (a date): "DE LA CRUZ", "ERIKA 12/08/1964".
+        let first_word = |s: &str| {
+            let name = s.split(|c: char| c.is_ascii_digit()).next().unwrap_or("").trim();
+            (name.chars().filter(|c| c.is_alphabetic()).count() >= 2
+                && name
+                    .chars()
+                    .all(|c| (c.is_alphabetic() && !c.is_lowercase()) || " '-".contains(c)))
+            .then(|| name.to_string())
+        };
+        if row_tags.first() == Some(&3) {
+            surname = surname.or_else(|| first_word(next));
+        }
+        if row_tags.first() == Some(&4) || folded.contains("vornamen") || folded.contains("prenom") {
+            given = given.or_else(|| first_word(next));
+        }
+        if row_tags.contains(&6) {
+            // After a date of birth on the same row (tag 5 first), or first on the row.
+            let rest = match row_tags.first() {
+                Some(5) => next.split_once(char::is_whitespace).map_or("", |(_, r)| r),
+                _ => next,
+            };
+            let number: String = if row_tags.contains(&7) {
+                // Field 7 shares the row: the member number comes before the institution's number
+                // and name ("A123456789 106415300 - AOK MUSTER"); one number alone is the institution's.
+                let before = rest
+                    .split(" - ")
+                    .next()
+                    .unwrap_or(rest)
+                    .trim_end_matches(['-', ' ']);
+                let words: Vec<&str> = before.split_whitespace().collect();
+                if words.len() >= 2 {
+                    words[0].to_string()
+                } else {
+                    String::new()
+                }
+            } else {
+                // One identifier ("A123456789"), or digits in groups ("2 45 12 75 033 057 23").
+                let words: Vec<&str> = rest.split_whitespace().collect();
+                match words.first() {
+                    Some(w) if w.chars().any(|c| c.is_ascii_alphabetic()) => w.to_string(),
+                    _ => words
+                        .iter()
+                        .take_while(|w| w.chars().all(|c| c.is_ascii_digit()))
+                        .copied()
+                        .collect(),
+                }
+            };
+            if number.len() >= 5 && number.chars().any(|c| c.is_ascii_digit()) {
+                push("member_number", number, false);
+            }
+        }
+        if row_tags.contains(&7) {
+            if let Some((_, insurer)) = next.split_once(" - ").or_else(|| next.split_once("- ")) {
+                let insurer = insurer.trim();
+                if insurer.chars().any(char::is_alphabetic) {
+                    push("insurer", insurer.to_string(), false);
+                }
+            }
+        }
+    }
+    if let (Some(given), Some(surname)) = (given, surname) {
+        push("insured_name", format!("{given} {surname}"), false);
     }
 }
 
@@ -423,6 +805,12 @@ fn find_date(s: &str) -> Option<String> {
 /// follow its number and a slash ("12 10月/OCT 2022" on Chinese passports, which OCR also reads as
 /// "10F/OCT"), and OCR may read its O as a zero ("0CT"). Case is ignored.
 fn find_month_name_date(s: &str) -> Option<String> {
+    find_spaced_month_date(s).or_else(|| s.split_whitespace().find_map(compact_month_date))
+}
+
+/// English month number for a name or its abbreviation ("oct", "sept", "october"), ignoring case and a
+/// final dot; OCR's zero for O is read as O. Not any word that starts like one ("marchand").
+fn month_number(word: &str) -> Option<u8> {
     const MONTHS: [&str; 12] = [
         "january",
         "february",
@@ -437,25 +825,46 @@ fn find_month_name_date(s: &str) -> Option<String> {
         "november",
         "december",
     ];
+    let name: String = word
+        .trim_end_matches('.')
+        .chars()
+        .map(|c| if c == '0' { 'o' } else { c.to_ascii_lowercase() })
+        .collect();
+    MONTHS
+        .iter()
+        .position(|m| *m == name || (name.len() >= 3 && name.len() <= 4 && m.starts_with(&name)))
+        .map(|i| i as u8 + 1)
+}
+
+/// `DDMONYYYY` in one word, as on Chinese visas: "09DEC2011".
+fn compact_month_date(word: &str) -> Option<String> {
+    let w = word.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+    let day_len = w.chars().take_while(char::is_ascii_digit).count();
+    let rest = &w[day_len..];
+    let name_len = rest.chars().take_while(char::is_ascii_alphabetic).count();
+    let (name, year) = rest.split_at(name_len);
+    if !(1..=2).contains(&day_len)
+        || name_len != 3
+        || year.len() != 4
+        || !year.chars().all(|c| c.is_ascii_digit())
+    {
+        return None;
+    }
+    Date::new(
+        year.parse().ok()?,
+        month_number(name)?,
+        w[..day_len].parse().ok()?,
+    )
+    .map(|d| d.to_string())
+}
+
+fn find_spaced_month_date(s: &str) -> Option<String> {
     let words: Vec<&str> = s.split_whitespace().collect();
     words.windows(3).find_map(|w| {
         // A label's colon may be stuck to the day ("Date of issue:03", "签发日期：03").
         let day = w[0].rsplit(|c: char| !c.is_ascii_digit()).next()?;
         let day: u8 = day.parse().ok().filter(|_| (1..=2).contains(&day.len()))?;
-        let name: String = w[1]
-            .rsplit(['/', '／'])
-            .next()?
-            .chars()
-            .map(|c| if c == '0' { 'o' } else { c.to_ascii_lowercase() })
-            .collect();
-        // The full name or its abbreviation ("oct", "sept"), not any word that starts like one ("marchand").
-        // OCR can put a Cyrillic letter in the name ("0СТ"), which then doesn't match.
-        let name = name.trim_end_matches('.');
-        let month = MONTHS
-            .iter()
-            .position(|m| *m == name || (name.len() >= 3 && name.len() <= 4 && m.starts_with(name)))?
-            as u8
-            + 1;
+        let month = month_number(w[1].rsplit(['/', '／']).next()?)?;
         let year = w[2].trim_end_matches(|c: char| !c.is_ascii_digit());
         let year: i32 = year.parse().ok().filter(|_| year.len() == 4)?;
         Date::new(year, month, day).map(|d| d.to_string())
@@ -531,6 +940,7 @@ fn find_cn_resident_id(text: &str, today: Date) -> Option<(String, Date)> {
 /// Labels printed on Chinese documents. A name never runs into one of them.
 const CN_LABELS: &[&str] = &[
     "性别",
+    "性別",
     "民族",
     "出生",
     "住址",
@@ -779,6 +1189,120 @@ mod tests {
     }
 
     #[test]
+    fn review_edge_cases() {
+        let get = |t: DocumentType, ocr: &str, k: &str| {
+            suggest_fields(t, ocr, today())
+                .into_iter()
+                .find(|x| x.key == k)
+                .map(|x| x.value)
+        };
+        // An accented value after a full-width colon doesn't break the sex lookup.
+        assert_eq!(get(DocumentType::Passport, "Sex：Féminin", "sex"), None);
+        assert_eq!(
+            get(DocumentType::Passport, "Sexe：F", "sex").as_deref(),
+            Some("F")
+        );
+        // On a visa, "Passport No." is the holder's passport.
+        let visa = "Passport No. E12345678";
+        assert_eq!(
+            get(DocumentType::Visa, visa, "passport_number").as_deref(),
+            Some("E12345678")
+        );
+        assert_eq!(get(DocumentType::Visa, visa, "document_number"), None);
+        assert_eq!(
+            get(DocumentType::Passport, visa, "document_number").as_deref(),
+            Some("E12345678")
+        );
+        // Labels repeated beside their values win over the header's order.
+        let ocr = "Date of Birth   Expiry Date\nExpiry Date 15-10-2027   Date of Birth 01-02-1990";
+        assert_eq!(
+            get(DocumentType::DrivingLicence, ocr, "date_of_birth").as_deref(),
+            Some("1990-02-01")
+        );
+        // A blank surname: the next label is not its value.
+        assert_eq!(
+            get(DocumentType::Passport, "Surname\nGiven Names\nANNA", "surname"),
+            None
+        );
+        // An inline bilingual place.
+        assert_eq!(
+            get(
+                DocumentType::Passport,
+                "Place of birth: 上海/SHANGHAI",
+                "place_of_birth"
+            )
+            .as_deref(),
+            Some("SHANGHAI")
+        );
+        // A checksum-valid Emirates ID wins over a misread one from another OCR pass.
+        let id = "784-1990-1234567-1\n784-1990-1234567-6";
+        let valid = ["784-1990-1234567-1", "784-1990-1234567-6"]
+            .into_iter()
+            .find(|n| crate::validate::luhn_valid(&n.replace('-', "")))
+            .unwrap();
+        assert_eq!(
+            get(DocumentType::NationalId, id, "document_number").as_deref(),
+            Some(valid)
+        );
+        // A date beside its own label wins over pairing a following row.
+        let ocr = "Date of Birth 01-02-1990 Expiry Date 15-10-2027\n03-04-2000 05-06-2030";
+        assert_eq!(
+            get(DocumentType::DrivingLicence, ocr, "date_of_birth").as_deref(),
+            Some("1990-02-01")
+        );
+        // "naam" is not the end of "Voornaam".
+        let ocr = "Voornaam: ANNA\nAchternaam: DE VRIES";
+        assert_eq!(
+            get(DocumentType::Passport, ocr, "surname").as_deref(),
+            Some("DE VRIES")
+        );
+        let ocr = "Surname: DOE Given Names: JANE";
+        assert_eq!(
+            get(DocumentType::Passport, ocr, "surname").as_deref(),
+            Some("DOE")
+        );
+        assert_eq!(
+            get(DocumentType::Passport, ocr, "given_names").as_deref(),
+            Some("JANE")
+        );
+        assert_eq!(
+            get(
+                DocumentType::Passport,
+                "Place of birth: 上海/Shanghai",
+                "place_of_birth"
+            )
+            .as_deref(),
+            Some("Shanghai")
+        );
+        assert_eq!(get(DocumentType::Passport, "Sex: M / F", "sex"), None);
+        assert_eq!(
+            get(DocumentType::Visa, "Category: L", "visa_type").as_deref(),
+            Some("L")
+        );
+        assert_eq!(
+            get(DocumentType::Visa, "Entries： M", "entries").as_deref(),
+            Some("M")
+        );
+        let ehic = "6. Kennnummer 7. Kennnummer des Trägers\n106415300 - AOK MUSTER";
+        assert_eq!(get(DocumentType::InsuranceCard, ehic, "member_number"), None);
+        assert_eq!(
+            get(DocumentType::InsuranceCard, ehic, "insurer").as_deref(),
+            Some("AOK MUSTER")
+        );
+        let ehic = "6. Persönliche Kennnummer\nA123456789";
+        assert_eq!(
+            get(DocumentType::InsuranceCard, ehic, "member_number").as_deref(),
+            Some("A123456789")
+        );
+        // Multi-word EHIC names.
+        let ehic = "3 Nom\nDE LA CRUZ\n4 Prénom\nMARIA ELENA";
+        assert_eq!(
+            get(DocumentType::InsuranceCard, ehic, "insured_name").as_deref(),
+            Some("MARIA ELENA DE LA CRUZ")
+        );
+    }
+
+    #[test]
     fn month_name_dates() {
         assert_eq!(find_date("27 MAY 1993").as_deref(), Some("1993-05-27"));
         assert_eq!(find_date("12 10月/OCT 2022").as_deref(), Some("2022-10-12"));
@@ -913,10 +1437,20 @@ mod tests {
     }
 
     #[test]
-    fn several_labels_in_a_row_never_share_the_next_line() {
+    fn several_labels_in_a_row_pair_only_with_as_many_dates() {
+        // OCR rows are joined left to right, so two labels over two dates pair up in order.
         let s = suggest_fields(
             DocumentType::DrivingLicence,
             "Date of Birth   Expiry Date\n01-02-1990   15-10-2027",
+            today(),
+        );
+        let get = |k: &str| s.iter().find(|x| x.key == k).map(|x| x.value.clone());
+        assert_eq!(get("date_of_birth").as_deref(), Some("1990-02-01"));
+        assert_eq!(get("expiry_date").as_deref(), Some("2027-10-15"));
+        // One date under two labels: which column it sits in is unknown.
+        let s = suggest_fields(
+            DocumentType::DrivingLicence,
+            "Date of Birth   Expiry Date\n15-10-2027",
             today(),
         );
         assert!(s.is_empty(), "ambiguous columns: {s:?}");
