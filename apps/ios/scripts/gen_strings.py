@@ -24,7 +24,7 @@ FIELD_LABELS = {
     "Machine-readable zone": "机读区 (MRZ)", "Member number": "会员号", "Mother's name": "母亲姓名",
     "Nationality": "国籍", "Network": "卡组织", "Number of entries": "入境次数", "Passport number": "护照号码",
     "Permit number": "居留许可编号", "Permit type": "许可类型", "Personal number": "个人号码",
-    "Place of birth": "出生地", "Place of marriage": "结婚登记地", "Policy number": "保单号",
+    "Place of birth": "出生地", "Place of issue": "签发地点", "Place of marriage": "结婚登记地", "Policy number": "保单号",
     "Registration office": "登记机关", "Remarks": "备注", "Sex": "性别", "Spouse": "配偶", "Surname": "姓",
     "Valid from": "生效日期", "Valid until": "有效期至", "Visa number": "签证号码", "Visa type": "签证类型",
     "Expires": "到期",

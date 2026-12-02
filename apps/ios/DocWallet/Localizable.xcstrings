@@ -2755,6 +2755,23 @@
         }
       }
     },
+    "Place of issue": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Place of issue"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签发地点"
+          }
+        }
+      }
+    },
     "Place of marriage": {
       "localizations": {
         "en": {
