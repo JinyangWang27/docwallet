@@ -893,13 +893,27 @@ fn find_numeric_date(s: &str) -> Option<String> {
 }
 
 /// First word with at least 5 letters/digits including a digit, e.g. "1234567" in "No. 1234567".
+/// A token that is only a date, day or year first: three groups of digits ("27/09/1997", "2027-09-26").
+fn is_whole_date(w: &str) -> bool {
+    let groups: Vec<&str> = w.split(['/', '-', '.']).collect();
+    groups.len() == 3
+        && groups
+            .iter()
+            .all(|g| !g.is_empty() && g.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// A slash or hyphen may join its parts ("9999999/A" on Abu Dhabi licences), but a date is not a number.
 fn find_labelled_number(s: &str) -> Option<String> {
     s.split_whitespace()
         .map(|w| w.trim_matches(|c: char| !c.is_ascii_alphanumeric()))
         .find(|w| {
             w.len() >= 5
-                && w.chars().all(|c| c.is_ascii_alphanumeric())
+                && w.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '/' || c == '-')
+                && !w.contains("//")
+                && !w.contains("--")
                 && w.chars().any(|c| c.is_ascii_digit())
+                && !is_whole_date(w)
         })
         .map(str::to_uppercase)
 }
@@ -1299,6 +1313,24 @@ mod tests {
         assert_eq!(
             get(DocumentType::InsuranceCard, ehic, "insured_name").as_deref(),
             Some("MARIA ELENA DE LA CRUZ")
+        );
+    }
+
+    #[test]
+    fn labelled_numbers_with_a_suffix_but_not_dates() {
+        assert_eq!(
+            find_labelled_number("No. 9999999/A").as_deref(),
+            Some("9999999/A")
+        );
+        assert_eq!(find_labelled_number("No. 27/09/1997"), None);
+        assert_eq!(find_labelled_number("No. 12-34567"), Some("12-34567".into()));
+        assert_eq!(
+            find_labelled_number("No. 2027-09-26 X1234567").as_deref(),
+            Some("X1234567")
+        );
+        assert_eq!(
+            find_labelled_number("No. AB12-03-2024").as_deref(),
+            Some("AB12-03-2024")
         );
     }
 

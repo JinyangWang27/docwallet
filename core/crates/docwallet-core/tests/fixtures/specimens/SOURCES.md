@@ -25,9 +25,10 @@ All are specimens with made-up data, except where noted. On `cn-visa` the holder
 | `cn-birth.txt` | [Chinese Medical Certificate of Birth](https://commons.wikimedia.org/wiki/File:Chinese_Medical_Certificate_of_Birth.jpg) (blank) | Public domain | National Health and Family Planning Commission, PRC |
 | `ae-passport.txt` | [Emirati Passport Bio data page](https://commons.wikimedia.org/wiki/File:Emirati_Passport_Bio_data_page.png) (real, personal data blacked out by the uploader) | CC BY-SA 4.0 | SpiresTech04 |
 | `ae-national_id.txt` | [Emirates ID Card For UAE Citizens (New)](https://commons.wikimedia.org/wiki/File:Emirates_ID_Card_For_UAE_Citizens_(New).png) | CC BY-SA 4.0 | TMHAKIM |
+| `ae-driving.txt` | Abu Dhabi driving licence specimen, front: image 127805 from the EU Council's [PRADO](https://www.consilium.europa.eu/prado/) register, saved by hand (PRADO blocks automated downloads) | © European Union, PRADO | EU Council |
 
 The CC BY-SA 4.0 fixtures are derived from those images under the same licence.
 
 No free specimen was found for: EU residence permit, bank card, birth and marriage certificates; Chinese
-marriage certificate; UAE residence permit, visa, driving licence, bank card, insurance card, birth and
+marriage certificate; UAE residence permit, visa, bank card, insurance card, birth and
 marriage certificates.

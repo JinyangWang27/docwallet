@@ -182,3 +182,12 @@ specimen!(
         ("issue_date", "2021-08-08"),
     ]
 );
+
+// A 600-pixel image. Not read: the issue date (both OCR passes garble its label, and one misreads the
+// month), the one-line full name, and the birth date, which is a year only.
+specimen!(
+    ae_driving,
+    "ae-driving.txt",
+    DrivingLicence,
+    [("document_number", "9999999/A"), ("expiry_date", "2007-09-26"),]
+);
