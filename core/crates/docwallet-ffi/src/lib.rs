@@ -76,6 +76,7 @@ pub struct FieldDefinition {
     pub label: String,
     pub kind: FieldKind,
     pub sensitivity: Sensitivity,
+    pub primary: bool,
 }
 
 #[uniffi::remote(Record)]
@@ -247,6 +248,11 @@ pub fn document_types() -> Vec<DocumentType> {
 #[uniffi::export]
 pub fn document_template(document_type: DocumentType) -> DocumentTemplate {
     core::template(document_type)
+}
+
+#[uniffi::export]
+pub fn suggested_reminder_days(document_type: DocumentType) -> Option<u32> {
+    document_type.suggested_reminder_days()
 }
 
 #[uniffi::export]

@@ -75,6 +75,10 @@ pub struct FieldDefinition {
     pub label: String,
     pub kind: FieldKind,
     pub sensitivity: Sensitivity,
+    /// Shown up front when adding a document; the rest sit under "More details" until they hold a value.
+    /// Defaults to false so templates serialized before this field existed still read.
+    #[serde(default)]
+    pub primary: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,6 +120,35 @@ impl DocumentType {
         }
     }
 
+    /// Suggested days before expiry for the reminder, or `None` for types that don't expire.
+    /// Documents that take long to renew (passports, permits) get more notice.
+    pub fn suggested_reminder_days(self) -> Option<u32> {
+        use DocumentType::*;
+        match self {
+            Passport => Some(180),
+            NationalId | ResidencePermit | Visa => Some(90),
+            DrivingLicence => Some(60),
+            BankCard | InsuranceCard | Other => Some(30),
+            BirthCertificate | MarriageCertificate => None,
+        }
+    }
+
+    /// Keys of the fields shown up front when adding a document of this type.
+    fn primary_keys(self) -> &'static [&'static str] {
+        use DocumentType::*;
+        match self {
+            Passport | NationalId | ResidencePermit | DrivingLicence => {
+                &["surname", "given_names", "document_number", "expiry_date"]
+            }
+            Visa => &["visa_type", "issuing_country", "document_number", "expiry_date"],
+            BankCard => &["bank_name", "card_number", "card_expiry"],
+            InsuranceCard => &["insurer", "member_number", "expiry_date"],
+            BirthCertificate => &["full_name", "date_of_birth", "certificate_number"],
+            MarriageCertificate => &["spouse_1", "spouse_2", "marriage_date"],
+            Other => &["document_number", "issue_date", "expiry_date"],
+        }
+    }
+
     pub fn name(self) -> &'static str {
         use DocumentType::*;
         match self {
@@ -143,6 +176,7 @@ fn f(key: &str, label: &str, kind: FieldKind, sensitivity: Sensitivity) -> Field
         label: label.into(),
         kind,
         sensitivity,
+        primary: false,
     }
 }
 
@@ -165,7 +199,7 @@ pub fn template(document_type: DocumentType) -> DocumentTemplate {
     let address = || f("address", "Address", K::Address, SEN);
     let mrz = || f("mrz", "Machine-readable zone", K::Mrz, HI);
 
-    let (fields, issue_key, expiry_key) = match document_type {
+    let (mut fields, issue_key, expiry_key) = match document_type {
         Passport => (
             vec![
                 surname(),
@@ -312,6 +346,11 @@ pub fn template(document_type: DocumentType) -> DocumentTemplate {
         ),
     };
 
+    let primary = document_type.primary_keys();
+    for field in &mut fields {
+        field.primary = primary.contains(&field.key.as_str());
+    }
+
     DocumentTemplate {
         document_type,
         category: document_type.category(),
@@ -351,6 +390,41 @@ mod tests {
         let card = template(DocumentType::BankCard);
         let card_number = card.fields.iter().find(|f| f.key == "card_number").unwrap();
         assert!(card_number.sensitivity.protection_required());
+    }
+
+    #[test]
+    fn primary_fields_exist_in_every_template() {
+        for t in DocumentType::ALL {
+            let tpl = template(t);
+            let primary = tpl.fields.iter().filter(|f| f.primary).count();
+            assert_eq!(
+                primary,
+                t.primary_keys().len(),
+                "{t:?} lists a primary key it doesn't have"
+            );
+            assert!(primary > 0, "{t:?} has no primary field");
+        }
+        let p = template(DocumentType::Passport);
+        assert!(!p.fields.iter().find(|f| f.key == "mrz").unwrap().primary);
+    }
+
+    #[test]
+    fn reminder_suggestions_follow_expiry() {
+        for t in DocumentType::ALL {
+            assert_eq!(
+                t.suggested_reminder_days().is_some(),
+                template(t).expiry_date_key.is_some(),
+                "{t:?}"
+            );
+        }
+        assert_eq!(DocumentType::Passport.suggested_reminder_days(), Some(180));
+    }
+
+    #[test]
+    fn field_definition_without_primary_still_reads() {
+        let json = r#"{"key":"surname","label":"Surname","kind":"name","sensitivity":"public"}"#;
+        let field: FieldDefinition = serde_json::from_str(json).unwrap();
+        assert!(!field.primary);
     }
 
     #[test]
