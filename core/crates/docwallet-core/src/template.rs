@@ -212,6 +212,7 @@ pub fn template(document_type: DocumentType) -> DocumentTemplate {
                 sex(),
                 issue(),
                 expiry(),
+                f("place_of_issue", "Place of issue", K::Text, PUB),
                 authority(),
                 f("personal_number", "Personal number", K::DocumentNumber, HI),
                 mrz(),

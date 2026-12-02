@@ -63,6 +63,7 @@ pub fn suggest_fields(document_type: DocumentType, ocr_text: &str, today: Date) 
     }
     // After the MRZ, so checked values win; fills only what the MRZ lacks (or everything without one).
     push_labelled(ocr_text, &mut push);
+    push_labelled_places(ocr_text, &mut push);
     if document_type == DocumentType::DrivingLicence {
         push_numbered_licence_fields(ocr_text, &mut push);
     }
@@ -126,6 +127,7 @@ const LABELS: [(&str, &[&str]); 4] = [
             "data di nascita",
             "data de nascimento",
             "geboortedatum",
+            "出生日期",
         ],
     ),
     (
@@ -144,6 +146,7 @@ const LABELS: [(&str, &[&str]); 4] = [
             "data de emissao",
             "datum van afgifte",
             "afgiftedatum",
+            "签发日期",
         ],
     ),
     (
@@ -167,6 +170,7 @@ const LABELS: [(&str, &[&str]); 4] = [
             "scadenza",
             "data de validade",
             "geldig tot",
+            "有效期至",
         ],
     ),
     (
@@ -257,6 +261,119 @@ fn push_labelled(text: &str, push: &mut impl FnMut(&str, String, bool)) {
     }
 }
 
+/// Labels of place fields. Kept apart from `LABELS`: on passports a place shares its row with a date label
+/// ("Place of birth   Date of issue"), and a second label on that row would stop the date being read from
+/// the row below. "place of iss" also matches OCR's "Place of issuc".
+const PLACE_LABELS: [(&str, &[&str]); 2] = [
+    (
+        "place_of_birth",
+        &[
+            "place of birth",
+            "出生地点",
+            "geburtsort",
+            "lieu de naissance",
+            "lugar de nacimiento",
+            "luogo di nascita",
+            "geboorteplaats",
+            "local de nascimento",
+        ],
+    ),
+    (
+        "place_of_issue",
+        &[
+            "place of issue",
+            "place of iss",
+            "签发地点",
+            "ausstellungsort",
+            "lieu de delivrance",
+            "lugar de expedicion",
+            "luogo di rilascio",
+            "plaats van afgifte",
+        ],
+    ),
+];
+
+/// Labels of fields printed below places on passports. They only end a place value.
+const BOUNDARY_LABELS: &[&str] = &[
+    "authority",
+    "签发机关",
+    "signature",
+    "签名",
+    "behorde",
+    "autorite",
+    "autoridad",
+    "autorita",
+    "autoriteit",
+];
+
+/// A place in Latin capitals on one of the two rows below its label, e.g. "SHANGHAI" from
+/// "上海/SHANGHAI 12 10月/OCT 2022" or "THE HAGUE" below a row holding only "海牙" and a date. A row's
+/// place ends at its first digit (dates printed beside it); of a bilingual "上海/SHANGHAI" the Latin part
+/// after the slash is taken. Never verified.
+fn push_labelled_places(text: &str, push: &mut impl FnMut(&str, String, bool)) {
+    let lines: Vec<&str> = text.lines().collect();
+    // Where labels of fields other than `key` start in a folded line: each ends the place value before it.
+    let label_starts = |folded: &str, key: &str| -> Vec<usize> {
+        PLACE_LABELS
+            .iter()
+            .chain(LABELS.iter())
+            .filter(|(k, _)| *k != key)
+            .flat_map(|(_, labels)| labels.iter().copied())
+            .chain(BOUNDARY_LABELS.iter().copied())
+            .flat_map(|l| label_positions(folded, l).collect::<Vec<_>>())
+            .collect()
+    };
+    // Rows below the label must be in capitals, as passports print places (OCR noise there is often mixed
+    // case). Text after the label on its own row may be title case: "Place of birth: Shanghai".
+    let place_in = |s: &str, any_case: bool| -> Option<String> {
+        let head = s.split(|c: char| c.is_ascii_digit()).next().unwrap_or("");
+        let latin = head
+            .rsplit(['/', '／'])
+            .next()
+            .unwrap_or("")
+            .trim_matches(|c: char| c.is_whitespace() || ":.-".contains(c));
+        // Latin letters, accented ones included ("Montréal", "MÜNCHEN"); not Chinese or Cyrillic.
+        let latin_letter = |c: char| c.is_alphabetic() && (c as u32) < 0x250;
+        let letter = |c: char| latin_letter(c) && (any_case || !c.is_lowercase());
+        let ok = latin.chars().filter(|&c| latin_letter(c)).count() >= 3
+            && latin.starts_with(|c: char| latin_letter(c) && c.is_uppercase())
+            && latin.chars().all(|c| letter(c) || " .'-".contains(c));
+        ok.then(|| latin.to_string())
+    };
+    for (key, labels) in PLACE_LABELS {
+        let value = lines.iter().enumerate().find_map(|(i, line)| {
+            let folded = fold_label_text(line);
+            // The value starts after the last of this field's labels on the row, so a translation
+            // ("出生地点/Place of birth: …") is skipped, and "place of issue" counts over "place of iss".
+            let end = labels
+                .iter()
+                .flat_map(|l| label_positions(&folded, l).map(move |p| p + l.len()))
+                .max()?;
+            let stop = label_starts(&folded, key)
+                .into_iter()
+                .filter(|&p| p >= end)
+                .min()
+                .unwrap_or(folded.len());
+            // `fold_label_text` maps character to character, so offsets carry over by character count.
+            let original = |b: usize| {
+                let n = folded[..b].chars().count();
+                line.char_indices().nth(n).map_or(line.len(), |(i, _)| i)
+            };
+            let inline = line.get(original(end)..original(stop)).unwrap_or("");
+            place_in(inline, true).or_else(|| {
+                lines[i + 1..]
+                    .iter()
+                    .take(2)
+                    .take_while(|next| label_starts(&fold_label_text(next), "").is_empty())
+                    .find_map(|next| place_in(next, false))
+            })
+        });
+        if let Some(value) = value {
+            push(key, value, false);
+        }
+    }
+}
+
 /// Driving licences in the EU/EEA and UK layout print no words, only field numbers: `3.` date (and
 /// place) of birth, `4a.` date of issue, `4b.` date of expiry, `5.` licence number. A tag counts when it
 /// ends in a dot or starts the line; its value runs to the next tag. Never verified.
@@ -297,7 +414,55 @@ fn push_numbered_licence_fields(text: &str, push: &mut impl FnMut(&str, String, 
 
 /// First `D[D] sep M[M] sep YYYY` date (sep: - . / or space, or the `|` OCR makes of a slash), as ISO. Day first unless the
 /// second number can only be a day (e.g. US 10/15/2027). Impossible dates are skipped.
+/// Falls back to a date with a month name (`find_month_name_date`).
 fn find_date(s: &str) -> Option<String> {
+    find_numeric_date(s).or_else(|| find_month_name_date(s))
+}
+
+/// `D[D] MON YYYY` with an English month abbreviation, as on passports: "27 MAY 1993". The month may
+/// follow its number and a slash ("12 10月/OCT 2022" on Chinese passports, which OCR also reads as
+/// "10F/OCT"), and OCR may read its O as a zero ("0CT"). Case is ignored.
+fn find_month_name_date(s: &str) -> Option<String> {
+    const MONTHS: [&str; 12] = [
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+    ];
+    let words: Vec<&str> = s.split_whitespace().collect();
+    words.windows(3).find_map(|w| {
+        // A label's colon may be stuck to the day ("Date of issue:03", "签发日期：03").
+        let day = w[0].rsplit(|c: char| !c.is_ascii_digit()).next()?;
+        let day: u8 = day.parse().ok().filter(|_| (1..=2).contains(&day.len()))?;
+        let name: String = w[1]
+            .rsplit(['/', '／'])
+            .next()?
+            .chars()
+            .map(|c| if c == '0' { 'o' } else { c.to_ascii_lowercase() })
+            .collect();
+        // The full name or its abbreviation ("oct", "sept"), not any word that starts like one ("marchand").
+        // OCR can put a Cyrillic letter in the name ("0СТ"), which then doesn't match.
+        let name = name.trim_end_matches('.');
+        let month = MONTHS
+            .iter()
+            .position(|m| *m == name || (name.len() >= 3 && name.len() <= 4 && m.starts_with(name)))?
+            as u8
+            + 1;
+        let year = w[2].trim_end_matches(|c: char| !c.is_ascii_digit());
+        let year: i32 = year.parse().ok().filter(|_| year.len() == 4)?;
+        Date::new(year, month, day).map(|d| d.to_string())
+    })
+}
+
+fn find_numeric_date(s: &str) -> Option<String> {
     let b = s.as_bytes();
     let digits = |i: usize| {
         b.get(i..)
@@ -557,6 +722,82 @@ mod tests {
 
     fn today() -> Date {
         Date::new(2026, 1, 1).unwrap()
+    }
+
+    /// The data page of a Chinese passport as the app's two OCR passes read it (synthetic values): the
+    /// Latin pass garbles the Chinese, the Chinese pass reads it.
+    #[test]
+    fn chinese_passport_issue_date_and_places() {
+        let latin = "I HB A / Place of birth H 1H /Date of issue\n\
+                     LA/HANGZHOU 03 04F/APR 2021\n\
+                     & Ju /Place of issue F1 3291 / Date of expiry\n\
+                     Ãą5F 02 04Л/AРR 2031 1234567890\n\
+                     BERLIN\n\
+                     E R U X / Authority";
+        let chinese = "出生地点／Place of birth 签发日期/Date of issue\n\
+                       杭州/HANGZHOU 03 4月/APR 2021\n\
+                       签发地点/Place of issuc 有效期至/Date ofexpiry\n\
+                       柏林 02 4月/APR 2031 1234567890\n\
+                       BERLIN\n\
+                       签发机关/Authority";
+        for ocr in [latin, chinese, &format!("{latin}\n{chinese}")] {
+            let s = suggest_fields(DocumentType::Passport, ocr, today());
+            let get = |k: &str| s.iter().find(|x| x.key == k).map(|x| x.value.clone());
+            assert_eq!(get("issue_date").as_deref(), Some("2021-04-03"), "{ocr}");
+            assert_eq!(get("place_of_birth").as_deref(), Some("HANGZHOU"), "{ocr}");
+            assert_eq!(get("place_of_issue").as_deref(), Some("BERLIN"), "{ocr}");
+        }
+    }
+
+    #[test]
+    fn place_on_the_label_row_and_authority_boundary() {
+        let s = suggest_fields(
+            DocumentType::Passport,
+            "Place of birth: Hangzhou\nPlace of issue: Berlin Date of issue 03 APR 2021",
+            today(),
+        );
+        let get = |k: &str| s.iter().find(|x| x.key == k).map(|x| x.value.clone());
+        assert_eq!(get("place_of_birth").as_deref(), Some("Hangzhou"));
+        assert_eq!(get("place_of_issue").as_deref(), Some("Berlin"));
+        assert_eq!(get("issue_date").as_deref(), Some("2021-04-03"));
+
+        let s = suggest_fields(
+            DocumentType::Passport,
+            "出生地点/Place of birth: Montréal\n签发地点/Place of issue\nMÜNCHEN",
+            today(),
+        );
+        let get = |k: &str| s.iter().find(|x| x.key == k).map(|x| x.value.clone());
+        assert_eq!(get("place_of_birth").as_deref(), Some("Montréal"));
+        assert_eq!(get("place_of_issue").as_deref(), Some("MÜNCHEN"));
+
+        let s = suggest_fields(
+            DocumentType::Passport,
+            "签发地点/Place of issue\n柏林\n签发机关/AUTHORITY",
+            today(),
+        );
+        assert!(!s.iter().any(|x| x.key == "place_of_issue"), "{s:?}");
+    }
+
+    #[test]
+    fn month_name_dates() {
+        assert_eq!(find_date("27 MAY 1993").as_deref(), Some("1993-05-27"));
+        assert_eq!(find_date("12 10月/OCT 2022").as_deref(), Some("2022-10-12"));
+        assert_eq!(find_date("12 10F/0CT 2022").as_deref(), Some("2022-10-12"));
+        assert_eq!(find_date("1 September 2030").as_deref(), Some("2030-09-01"));
+        assert_eq!(find_date("31 FEB 2030"), None);
+        assert_eq!(
+            find_date("02 04Л/0СТ 2031"),
+            None,
+            "Cyrillic letters are not a month"
+        );
+        assert_eq!(find_date("MAY 1993"), None);
+        assert_eq!(find_date("12 MARCHAND 2022"), None);
+        assert_eq!(
+            find_date("Date of issue:03 APR 2021").as_deref(),
+            Some("2021-04-03")
+        );
+        assert_eq!(find_date("签发日期：03 APR 2021.").as_deref(), Some("2021-04-03"));
+        assert_eq!(find_date("3 Sept. 2024").as_deref(), Some("2024-09-03"));
     }
 
     #[test]
