@@ -8,7 +8,6 @@ import UniformTypeIdentifiers
 struct AddDocumentView: View {
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \Holder.createdAt) private var holders: [Holder]
-    @AppStorage(AppSettings.reminderDaysKey) private var defaultReminderDays = 30
     let preferredHolderID: UUID?
     @State private var draft: DocumentDraft?
 
@@ -26,7 +25,7 @@ struct AddDocumentView: View {
                                     let preferred = holders.first { $0.id == preferredHolderID }?.id
                                     draft = DocumentDraft(
                                         type: type, holderID: preferred ?? holders.first?.id,
-                                        defaultReminderDays: defaultReminderDays)
+                                        defaultReminderDays: AppSettings.defaultReminderDays(for: type))
                                 } label: {
                                     HStack(spacing: 12) {
                                         DocumentIcon(type: type, size: 32)
@@ -102,8 +101,20 @@ struct DocumentEditorView: View {
     @State private var recognition: Task<Void, Never>?
     @State private var errorMessage: String?
     @State private var confirmDiscard = false
+    @State private var showingPhotos = false
+    @State private var showingMore = false
+    /// Template fields shown under Details: primary ones plus any holding a value. Worked out when the editor
+    /// opens and after each scan, never while typing, so rows don't jump.
+    @State private var upfrontIDs: Set<UUID> = []
 
     private var isNew: Bool { draft.existingID == nil }
+    private var moreCount: Int { draft.fields.filter { !$0.isCustom && !upfrontIDs.contains($0.id) }.count }
+
+    private func refreshUpfront() {
+        let primary = Set(draft.template.fields.filter(\.primary).map(\.key))
+        upfrontIDs.formUnion(
+            draft.fields.filter { !$0.isCustom && (primary.contains($0.key) || !$0.value.isEmpty) }.map(\.id))
+    }
     private var hasNewAttachments: Bool { draft.attachments.contains { $0.newData != nil } }
 
     var body: some View {
@@ -130,13 +141,11 @@ struct DocumentEditorView: View {
 
                 Section("Details") {
                     ForEach($draft.fields) { $field in
-                        if !field.isCustom {
+                        if !field.isCustom && upfrontIDs.contains(field.id) {
                             FieldEditorRow(field: $field, lockable: !draft.isDateIndexField(field))
                         }
                     }
-                }
-
-                Section {
+                    // Custom fields are always the user's own, so they stay in view.
                     ForEach($draft.fields) { $field in
                         if field.isCustom {
                             FieldEditorRow(field: $field, lockable: true) {
@@ -144,25 +153,37 @@ struct DocumentEditorView: View {
                             }
                         }
                     }
-                    Button { draft.addCustomField() } label: { Label("Add Field", systemImage: "plus") }
-                } header: {
-                    Text("Custom fields")
-                } footer: {
-                    Text("Card security codes (CVV/CVC) are never stored.")
                 }
 
-                if draft.template.expiryDateKey != nil {
-                    Section {
-                        ReminderDaysPicker(title: "Remind me", days: $draft.reminderDays, allowsOff: true) {
-                            Text("\($0) days before expiry")
+                Section {
+                    DisclosureGroup(isExpanded: $showingMore) {
+                        ForEach($draft.fields) { $field in
+                            if !field.isCustom && !upfrontIDs.contains(field.id) {
+                                FieldEditorRow(field: $field, lockable: !draft.isDateIndexField(field))
+                            }
                         }
-                    } header: {
-                        Text("Reminder")
-                    } footer: {
-                        Text("A local notification on this device. Nothing is sent to a server.")
+                        Button { draft.addCustomField() } label: { Label("Add Field", systemImage: "plus") }
+                        if draft.template.expiryDateKey != nil {
+                            ReminderDaysPicker(title: "Remind me", days: $draft.reminderDays, allowsOff: true) {
+                                Text("\($0) days before expiry")
+                            }
+                        }
+                    } label: {
+                        Text(moreCount > 0 ? "More details (\(moreCount))" : "More options")
+                    }
+                    .accessibilityIdentifier("moreDetails")
+                } footer: {
+                    if showingMore {
+                        Text("Card security codes (CVV/CVC) are never stored. Reminders are local notifications on this device.")
                     }
                 }
             }
+            .onAppear(perform: refreshUpfront)
+            // Collapsing "More details" must not hide what the user just typed there.
+            .onChange(of: showingMore) { _, open in if !open { refreshUpfront() } }
+            // A scan fills fields in one go: move them into view then.
+            .onChange(of: draft.fields.map(\.scannedValue)) { refreshUpfront() }
+            .photosPicker(isPresented: $showingPhotos, selection: $photoItems, maxSelectionCount: 6, matching: .images)
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle(isNew ? "New Document" : "Edit Document")
             .navigationBarTitleDisplayMode(.inline)
@@ -223,12 +244,15 @@ struct DocumentEditorView: View {
             .onDelete { draft.attachments.remove(atOffsets: $0) }
             .onMove { draft.attachments.move(fromOffsets: $0, toOffset: $1) }
 
-            if DocumentScannerView.isSupported {
-                Button { showingScanner = true } label: { Label("Scan with Camera", systemImage: "doc.viewfinder") }
-            }
-            PhotosPicker(selection: $photoItems, maxSelectionCount: 6, matching: .images) {
+            Menu {
+                if DocumentScannerView.isSupported {
+                    Button { showingScanner = true } label: { Label("Scan with Camera", systemImage: "doc.viewfinder") }
+                }
+                Button { showingPhotos = true } label: { Label("Choose from Photos", systemImage: "photo.on.rectangle") }
+                Button { showingImporter = true } label: { Label("Import from Files", systemImage: "folder") }
+            } label: {
                 HStack {
-                    Label("Choose from Photos", systemImage: "photo.on.rectangle")
+                    Label("Add Scan or File", systemImage: "plus.viewfinder")
                     if importingPhotos {
                         Spacer()
                         ProgressView()
@@ -236,7 +260,7 @@ struct DocumentEditorView: View {
                 }
             }
             .disabled(importingPhotos)
-            Button { showingImporter = true } label: { Label("Import from Files", systemImage: "folder") }
+            .accessibilityIdentifier("addScanOrFile")
             if let autofillStatus {
                 autofillStatus.label
                     .font(.footnote)
@@ -261,7 +285,7 @@ struct DocumentEditorView: View {
             if !DocumentScannerView.isSupported {
                 Text("Camera scanning isn't available on this device. You can import images or PDFs, or type the details.")
             } else {
-                Text("Add the front and back, or a multi-page PDF. Files are encrypted on this device.")
+                Text("Files are encrypted on this device.")
             }
         }
     }
@@ -388,7 +412,8 @@ struct FieldEditorRow: View {
                     Text("From scan · check it").font(.caption2.weight(.semibold)).foregroundStyle(.orange)
                 }
                 Spacer()
-                if lockable {
+                // An open lock on every empty row is noise: offer it once there is a value to protect.
+                if lockable && (isProtected || !field.value.isEmpty) {
                     Button {
                         field.isProtected.toggle()
                     } label: {

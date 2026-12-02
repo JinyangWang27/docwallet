@@ -85,6 +85,10 @@ final class WalletFlowUITests: XCTestCase {
 
         // The form builds rows lazily, so the reminder row only exists once scrolled near it.
         XCTAssertTrue(app.buttons["type.passport"].waitForExistence(timeout: 1) || app.navigationBars.firstMatch.exists)
+        // The reminder sits under "More details".
+        let more = app.buttons["moreDetails"]
+        for _ in 0..<15 where !(more.exists && more.isHittable) { app.swipeUp() }
+        more.tap()
         let remind = app.buttons.matching(NSPredicate(format: "label CONTAINS 'days before expiry'")).firstMatch
         for _ in 0..<15 where !(remind.exists && remind.isHittable) { app.swipeUp() }
         XCTAssertTrue(remind.isHittable, app.debugDescription)

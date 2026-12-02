@@ -5,7 +5,6 @@ import UniformTypeIdentifiers
 struct SettingsView: View {
     @Environment(WalletStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(AppSettings.reminderDaysKey) private var reminderDays = 30
     @AppStorage(AppSettings.clipboardSecondsKey) private var clipboardSeconds = Int(SecureClipboard.defaultExpiry)
     @State private var showingExport = false
     @AppStorage(AppSettings.lastBackupKey) private var lastBackup = 0.0
@@ -44,15 +43,13 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    ReminderDaysPicker(
-                        title: "Default reminder",
-                        days: Binding(get: { reminderDays }, set: { if let days = $0 { reminderDays = days } }),
-                        allowsOff: false
-                    ) { Text("\($0) days before") }
+                    ForEach(DocumentType.all.filter { AppSettings.suggestedReminderDays(for: $0) != nil }) {
+                        TypeReminderRow(type: $0)
+                    }
                 } header: {
                     Text("Expiry reminders")
                 } footer: {
-                    Text("Used for new documents. You can change it for each document.")
+                    Text("Used for new documents of each type. You can change it for each document.")
                 }
 
                 Section {
@@ -311,5 +308,29 @@ struct BackupRestoreView: View {
             }
             working = false
         }
+    }
+}
+
+/// Default reminder for new documents of one type, stored per type and starting at the core's suggestion.
+private struct TypeReminderRow: View {
+    let type: DocumentType
+    private let suggested: Int
+    @AppStorage private var days: Int
+
+    init(type: DocumentType) {
+        self.type = type
+        suggested = AppSettings.suggestedReminderDays(for: type) ?? 30
+        _days = AppStorage(wrappedValue: suggested, AppSettings.reminderDaysKey(for: type))
+    }
+
+    var body: some View {
+        ReminderDaysPicker(
+            title: Text(type.localizedName),
+            days: Binding(get: { days }, set: { if let new = $0 { days = new } }),
+            allowsOff: false
+        ) { value in
+            value == suggested ? Text("\(value) days before (suggested)") : Text("\(value) days before")
+        }
+        .accessibilityIdentifier("reminder.\(type.rawValue)")
     }
 }

@@ -126,7 +126,9 @@ extension WalletDocument {
     var type: DocumentType { DocumentType(rawValue: typeRaw) ?? .other }
     var sortedFields: [DocumentField] { fields.sorted { $0.sortIndex < $1.sortIndex } }
     var sortedAttachments: [DocumentAttachment] { attachments.sorted { $0.sortIndex < $1.sortIndex } }
-    var expiryStatus: ExpiryStatus { .of(expiry: expiryDate, warningDays: reminderDays ?? AppSettings.defaultReminderDays) }
+    var expiryStatus: ExpiryStatus {
+        .of(expiry: expiryDate, warningDays: reminderDays ?? AppSettings.defaultReminderDays(for: type) ?? 30)
+    }
     var holderName: String { holder?.name ?? String(localized: "Unknown holder") }
 }
 

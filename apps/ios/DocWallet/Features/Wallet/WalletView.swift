@@ -51,6 +51,23 @@ struct WalletView: View {
     @State private var showingSettings = false
     @State private var showingTripCheck = false
     @AppStorage(AppSettings.lastBackupKey) private var lastBackup = 0.0
+    @AppStorage(AppSettings.backupBannerDismissedKey) private var bannerDismissedAt = 0.0
+    @Environment(\.scenePhase) private var scenePhase
+    /// Set when the app becomes active, so a snooze that ran out while the app was away is noticed.
+    @State private var activeSince = Date.now
+    /// Comma-separated ids of collapsed home sections. "Recently added" repeats documents listed below it, so it
+    /// starts collapsed.
+    @AppStorage(AppSettings.collapsedSectionsKey) private var collapsedRaw = WalletView.recentSectionID
+
+    static let recentSectionID = "recent"
+
+    private var collapsed: Set<String> { Set(collapsedRaw.split(separator: ",").map(String.init)) }
+
+    private func toggle(_ id: String) {
+        var ids = collapsed
+        if ids.contains(id) { ids.remove(id) } else { ids.insert(id) }
+        collapsedRaw = ids.sorted().joined(separator: ",")
+    }
 
     private var isFiltering: Bool {
         !search.isEmpty || holderFilter != nil || categoryFilter != nil || statusFilter != .all
@@ -85,6 +102,11 @@ struct WalletView: View {
 
     /// This phone holds the only copy until a backup exists, so say when one is missing or has fallen behind.
     private var backupHint: String? {
+        // Reads `activeSince` so returning to the app re-evaluates; the comparison itself uses the current time.
+        let now = max(activeSince, Date.now)
+        if bannerDismissedAt > 0, now.timeIntervalSince1970 - bannerDismissedAt < AppSettings.backupBannerSnooze {
+            return nil
+        }
         guard lastBackup > 0 else {
             return documents.count >= 3 ? String(localized: "This phone holds the only copy of your documents.") : nil
         }
@@ -117,6 +139,7 @@ struct WalletView: View {
                 // Same for a category whose last document was deleted: its chip is gone too.
                 if let filter = categoryFilter, !categories.contains(filter) { categoryFilter = nil }
             }
+            .onChange(of: scenePhase) { _, phase in if phase == .active { activeSince = .now } }
             .searchable(text: $search, prompt: "Search documents")
             .navigationDestination(for: WalletDocument.self) { DocumentDetailView(document: $0) }
             .toolbar { toolbar }
@@ -213,16 +236,27 @@ struct WalletView: View {
     private var overviewSections: some View {
         if let backupHint {
             Section {
-                Button { showingSettings = true } label: {
-                    Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Back Up Your Wallet").font(.headline).foregroundStyle(.primary)
-                            Text(backupHint).font(.subheadline).foregroundStyle(.secondary)
+                HStack(alignment: .top) {
+                    Button { showingSettings = true } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Back Up Your Wallet").font(.headline).foregroundStyle(.primary)
+                                Text(backupHint).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: "externaldrive.badge.exclamationmark").foregroundStyle(.orange)
                         }
-                    } icon: {
-                        Image(systemName: "externaldrive.badge.exclamationmark").foregroundStyle(.orange)
                     }
+                    Spacer(minLength: 8)
+                    Button {
+                        bannerDismissedAt = Date.now.timeIntervalSince1970
+                    } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).imageScale(.large)
+                    }
+                    .accessibilityLabel(Text("Dismiss"))
+                    .accessibilityIdentifier("dismissBackupBanner")
                 }
+                .buttonStyle(.borderless)
             }
         }
         if !attention.isEmpty {
@@ -231,17 +265,48 @@ struct WalletView: View {
             }
         }
         if documents.count > 3 {
-            Section("Recently added") {
+            collapsibleSection(id: Self.recentSectionID, title: Text("Recently added"), count: 3) {
                 ForEach(documents.prefix(3)) { doc in NavigationLink(value: doc) { DocumentRow(document: doc) } }
             }
         }
         ForEach(DocumentCategory.all) { category in
             let docs = sorted(documents.filter { $0.type.category == category })
             if !docs.isEmpty {
-                Section(category.localizedName) {
+                collapsibleSection(id: "category.\(category)", title: Text(category.localizedName), count: docs.count) {
                     ForEach(docs) { doc in NavigationLink(value: doc) { DocumentRow(document: doc) } }
                 }
             }
+        }
+    }
+}
+
+extension WalletView {
+    /// A section whose header taps to show or hide its rows; the state is kept between launches.
+    @ViewBuilder
+    fileprivate func collapsibleSection<Content: View>(
+        id: String, title: Text, count: Int, @ViewBuilder content: () -> Content
+    ) -> some View {
+        let isCollapsed = collapsed.contains(id)
+        Section {
+            if !isCollapsed { content() }
+        } header: {
+            Button {
+                withAnimation { toggle(id) }
+            } label: {
+                HStack {
+                    title
+                    if isCollapsed { Text(verbatim: "(\(count))").foregroundStyle(.tertiary) }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .rotationEffect(.degrees(isCollapsed ? 0 : 90))
+                        .imageScale(.small)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("section.\(id)")
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityValue(isCollapsed ? Text("Collapsed") : Text("Expanded"))
         }
     }
 }

@@ -157,6 +157,16 @@
         }
       }
     },
+    "%lld days before (suggested)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提前 %lld 天（建议）"
+          }
+        }
+      }
+    },
     "%lld days before expiry": {
       "localizations": {
         "en": {
@@ -399,6 +409,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "添加成员"
+          }
+        }
+      }
+    },
+    "Add Scan or File": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加扫描件或文件"
           }
         }
       }
@@ -697,6 +717,16 @@
         }
       }
     },
+    "Card security codes (CVV/CVC) are never stored. Reminders are local notifications on this device.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不会保存卡片安全码 (CVV/CVC)。提醒为本设备上的本地通知。"
+          }
+        }
+      }
+    },
     "Card security codes (CVV/CVC) can't be stored.": {
       "localizations": {
         "zh-Hans": {
@@ -841,6 +871,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "在后台关闭卡包并重新打开后切换语言。"
+          }
+        }
+      }
+    },
+    "Collapsed": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已收起"
           }
         }
       }
@@ -1219,6 +1259,16 @@
         }
       }
     },
+    "Dismiss": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭"
+          }
+        }
+      }
+    },
     "DocWallet": {
       "localizations": {
         "zh-Hans": {
@@ -1495,6 +1545,16 @@
         }
       }
     },
+    "Expanded": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已展开"
+          }
+        }
+      }
+    },
     "Expired": {
       "localizations": {
         "zh-Hans": {
@@ -1689,6 +1749,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "文件缺失"
+          }
+        }
+      }
+    },
+    "Files are encrypted on this device.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件在本设备上加密保存。"
           }
         }
       }
@@ -2129,6 +2199,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "更多"
+          }
+        }
+      }
+    },
+    "More details (%lld)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更多信息 (%lld)"
+          }
+        }
+      }
+    },
+    "More options": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更多选项"
           }
         }
       }
@@ -3461,6 +3551,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "请使用 2–3 个字母的国家代码"
+          }
+        }
+      }
+    },
+    "Used for new documents of each type. You can change it for each document.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按证件类型用于新证件。可为每份证件单独更改。"
           }
         }
       }

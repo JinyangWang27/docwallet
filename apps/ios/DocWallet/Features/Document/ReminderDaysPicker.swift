@@ -3,7 +3,7 @@ import SwiftUI
 /// Reminder lead time: the preset choices, any custom value already set, and "Custom…" to type a number of
 /// days (`AppSettings.customReminderRange`).
 struct ReminderDaysPicker: View {
-    let title: LocalizedStringKey
+    let title: Text
     @Binding var days: Int?
     let allowsOff: Bool
     /// Label for a number of days, e.g. "30 days before expiry".
@@ -18,6 +18,10 @@ struct ReminderDaysPicker: View {
     init(
         title: LocalizedStringKey, days: Binding<Int?>, allowsOff: Bool, label: @escaping (Int) -> Text
     ) {
+        self.init(title: Text(title), days: days, allowsOff: allowsOff, label: label)
+    }
+
+    init(title: Text, days: Binding<Int?>, allowsOff: Bool, label: @escaping (Int) -> Text) {
         self.title = title
         _days = days
         self.allowsOff = allowsOff
@@ -36,7 +40,7 @@ struct ReminderDaysPicker: View {
     }
 
     var body: some View {
-        Picker(title, selection: Binding<Int?>(
+        Picker(selection: Binding<Int?>(
             get: { days },
             set: { new in
                 if new == Self.customTag {
@@ -50,6 +54,8 @@ struct ReminderDaysPicker: View {
             if allowsOff { Text("Off").tag(Int?.none) }
             ForEach(choices, id: \.self) { label($0).tag(Int?.some($0)) }
             Text("Custom…").tag(Int?.some(Self.customTag))
+        } label: {
+            title
         }
         .alert("Custom Reminder", isPresented: $showingCustom) {
             TextField("Days before expiry", text: $customText)

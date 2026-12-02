@@ -1,3 +1,4 @@
+import DocWalletCore
 import Foundation
 import Observation
 
@@ -90,7 +91,10 @@ final class PrivacySession {
 }
 
 enum AppSettings {
-    static let reminderDaysKey = "defaultReminderDays"
+    /// Time the user closed the home screen backup banner; it stays hidden for `backupBannerSnooze`.
+    static let backupBannerDismissedKey = "backupBannerDismissedAt"
+    static let collapsedSectionsKey = "collapsedHomeSections"
+    static let backupBannerSnooze: TimeInterval = 14 * 86_400
     static let clipboardSecondsKey = "clipboardSeconds"
     /// `timeIntervalSince1970` of the last backup the user saved; 0 when there has never been one.
     static let lastBackupKey = "lastBackupAt"
@@ -98,15 +102,24 @@ enum AppSettings {
     /// dates, so a date comparison alone would not show that the last backup lacks them.
     static let restoredSinceBackupKey = "restoredSinceBackup"
 
-    static var defaultReminderDays: Int {
-        UserDefaults.standard.object(forKey: reminderDaysKey) as? Int ?? 30
+    static func reminderDaysKey(for type: DocumentType) -> String { "reminderDays.\(type.rawValue)" }
+
+    /// The core's suggestion for a type, or nil for types that don't expire.
+    static func suggestedReminderDays(for type: DocumentType) -> Int? {
+        DocWalletCore.suggestedReminderDays(documentType: type).map(Int.init)
+    }
+
+    /// Lead time new documents of this type start with: the user's choice in Settings, else the suggestion.
+    static func defaultReminderDays(for type: DocumentType) -> Int? {
+        guard let suggested = suggestedReminderDays(for: type) else { return nil }
+        return UserDefaults.standard.object(forKey: reminderDaysKey(for: type)) as? Int ?? suggested
     }
 
     static var clipboardSeconds: Int {
         UserDefaults.standard.object(forKey: clipboardSecondsKey) as? Int ?? Int(SecureClipboard.defaultExpiry)
     }
 
-    static let reminderChoices = [7, 14, 30, 60, 90]
+    static let reminderChoices = [7, 14, 30, 60, 90, 180]
     /// Range for a custom reminder: up to a year ahead (renewals and 6-month validity rules need lead time).
     static let customReminderRange = 1...365
     static let clipboardChoices = [30, 60, 120, 300]

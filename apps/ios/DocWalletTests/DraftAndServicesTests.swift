@@ -16,6 +16,27 @@ final class DraftTests: XCTestCase {
         XCTAssertNil(DocumentDraft(type: .birthCertificate, holderID: nil, defaultReminderDays: 30).reminderDays)
     }
 
+    func testReminderDefaultsArePerType() {
+        let defaults = UserDefaults.standard
+        let key = AppSettings.reminderDaysKey(for: .passport)
+        let saved = defaults.object(forKey: key)
+        defer { defaults.set(saved, forKey: key) }
+
+        defaults.removeObject(forKey: key)
+        XCTAssertEqual(AppSettings.defaultReminderDays(for: .passport), 180)
+        XCTAssertEqual(AppSettings.defaultReminderDays(for: .bankCard), AppSettings.suggestedReminderDays(for: .bankCard))
+        XCTAssertNil(AppSettings.defaultReminderDays(for: .birthCertificate))
+        defaults.set(60, forKey: key)
+        XCTAssertEqual(AppSettings.defaultReminderDays(for: .passport), 60)
+    }
+
+    func testEveryTemplateHasPrimaryFields() {
+        for type in DocumentType.all {
+            XCTAssertFalse(type.template.fields.filter(\.primary).isEmpty, "\(type)")
+        }
+        XCTAssertFalse(DocumentType.passport.template.fields.first { $0.key == "mrz" }!.primary)
+    }
+
     func testScannedNameSelectsMatchingHolder() {
         let anna = Holder(name: "Anna Maria Eriksson")
         let other = Holder(name: "Erik Eriksson")

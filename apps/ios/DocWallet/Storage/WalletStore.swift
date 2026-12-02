@@ -431,6 +431,7 @@ final class WalletStore {
     func recordBackupSaved(_ backup: BackupExport) {
         let defaults = UserDefaults.standard
         defaults.set(backup.snapshotAt.timeIntervalSince1970, forKey: AppSettings.lastBackupKey)
+        defaults.removeObject(forKey: AppSettings.backupBannerDismissedKey)
         let covered = Set(backup.coveredRestores)
         let outstanding = (defaults.stringArray(forKey: AppSettings.restoredSinceBackupKey) ?? []).filter { !covered.contains($0) }
         if outstanding.isEmpty {
@@ -589,6 +590,7 @@ final class WalletStore {
         documentIDs.forEach { reminders?.cancel(documentID: $0) }
         try vault.destroyKey()
         UserDefaults.standard.removeObject(forKey: AppSettings.lastBackupKey)
+        UserDefaults.standard.removeObject(forKey: AppSettings.backupBannerDismissedKey)
         UserDefaults.standard.removeObject(forKey: AppSettings.restoredSinceBackupKey)
         privacy.lock()
     }
