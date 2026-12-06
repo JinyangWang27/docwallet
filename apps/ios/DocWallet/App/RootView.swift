@@ -43,6 +43,9 @@ struct RootView: View {
                 returningFromBackground = true
             case .active:
                 privacy.didBecomeActive()
+                // An empty wallet has nothing to protect: a relock while away (e.g. auto-lock "Immediately" during
+                // onboarding) must not make creating the first person ask for authentication.
+                if holders.isEmpty { privacy.unlockEmptyWallet() }
             default: break
             }
             // Lock before uncovering, so content never shows between the privacy cover and the lock.

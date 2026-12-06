@@ -27,7 +27,7 @@
 - **App unlock:** every launch starts locked. A wallet with documents shows only the lock screen until one
   authentication (`WalletStore.unlock`, a fresh `LAContext` evaluating `.deviceOwnerAuthenticationWithBiometrics`)
   succeeds. While unlocked, protected values are shown by default and reveal, copy, attachment view and editing
-  need no further prompt. An empty wallet (no people yet) has nothing to protect and opens unlocked.
+  need no further prompt. An empty wallet (no people yet) has nothing to protect and opens unlocked, also on return after a relock.
 - **Relock:** leaving the app for the auto-lock delay or more locks it again on return. The delay is chosen in
   Settings → Auto-Lock (`AutoLock`: Immediately, 1, 5 or 15 minutes; default 5, stored in `UserDefaults`) and read
   on every trip, so a change applies at once. "Immediately" locks as the app enters the background, before the

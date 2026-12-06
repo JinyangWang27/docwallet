@@ -254,7 +254,18 @@ final class WalletFlowUITests: XCTestCase {
         app.buttons["Immediately"].tap()
         XCTAssertTrue(picker.waitForLabel(containing: "Immediately", timeout: 5))
         XCTAssertTrue(app.staticTexts["DocWallet locks as soon as you leave it."].exists)
-        app.buttons["Done"].tap()
+
+        // An erased (empty) wallet has nothing to lock: a trip away during onboarding mustn't make creating the
+        // first person ask for Face ID, which would fail here.
+        let erase = app.buttons["Erase All Data"]
+        for _ in 0..<12 where !erase.isHittable { app.swipeUp() }
+        erase.tap()
+        app.buttons["Erase Everything"].tap()
+        XCTAssertTrue(app.textFields["onboardingName"].waitForExistence(timeout: 10))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertFalse(app.buttons["unlock"].waitForExistence(timeout: 3))
+        onboard(app)
 
         XCUIDevice.shared.press(.home)
         app.activate()
