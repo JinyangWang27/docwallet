@@ -60,6 +60,12 @@ xcodebuild -project DocWallet.xcodeproj -scheme DocWallet \
 To update the String Catalog after changing UI text: build for the simulator with
 `-derivedDataPath build/DerivedData`, add translations in `scripts/gen_strings.py`, and run it.
 
+### Xcode Cloud
+
+`ci_scripts/ci_post_clone.sh` installs Rust and runs `scripts/build-core.sh`, because the core's framework and
+Swift bindings are git-ignored. The core comes from `core/` in the same clone, so no token or pinned revision
+is needed.
+
 ## Run on your iPhone
 
 1. Run `scripts/build-core.sh`, then open `DocWallet.xcodeproj` in Xcode.
