@@ -461,6 +461,115 @@ final class WalletFlowUITests: XCTestCase {
         XCTAssertFalse(app.buttons["dismissProtectionTip"].exists)
     }
 
+    private func openMore(_ app: XCUIApplication) {
+        let more = app.navigationBars.buttons.matching(NSPredicate(format: "label == 'More'")).firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        more.tap()
+    }
+
+    /// A document with one version looks as before; "Add Version…" adds pages from Photos (through the import
+    /// review) as an Arabic translation, chips then switch between the versions, and deleting one goes back.
+    func testAddVersionFromPhotosSwitchAndDelete() {
+        let app = XCUIApplication()
+        app.launchEnvironment["DOCWALLET_DATA_SUFFIX"] = "UITests"
+        app.launchArguments += [
+            "-resetTestData", "-seedScreenshotData", "-uiTestSampleImport", "-AppleLanguages", "(en)", "-AppleLocale", "en_GB",
+        ]
+        app.launch()
+        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Passport' AND label CONTAINS 'Emma'")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 15))
+        card.tap()
+        let tip = app.buttons["dismissProtectionTip"]
+        if tip.waitForExistence(timeout: 5) { tip.tap() }
+        XCTAssertTrue(app.buttons["fieldRow.document_number"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["version.0"].exists, "one version: no version UI")
+
+        openMore(app)
+        app.buttons["Add Version…"].tap()
+        XCTAssertTrue(app.buttons["saveVersion"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["saveVersion"].isEnabled, "nothing to save without pages")
+        app.buttons["addVersion.photos"].tap()
+        let next = app.buttons["reviewContinue"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        XCTAssertTrue(next.waitForEnabled(timeout: 60), "straightening finishes")
+        next.tap()
+        XCTAssertTrue(app.textFields["Label"].waitForExistence(timeout: 10), "the reviewed page is listed")
+        XCTAssertEqual(app.textFields["Label"].value as? String, "Front")
+        app.buttons["versionLanguage"].tap()
+        let arabic = app.buttons["language.ar"]
+        XCTAssertTrue(arabic.waitForExistence(timeout: 5))
+        arabic.tap()
+        XCTAssertTrue(showing("Arabic", in: app).waitForExistence(timeout: 5))
+        snapshot(app, "add-version")
+        app.buttons["saveVersion"].tap()
+
+        let original = app.buttons["version.0"]
+        let translation = app.buttons["version.1"]
+        XCTAssertTrue(app.buttons["fieldRow.document_number"].waitForExistence(timeout: 10), "back on the detail")
+        for _ in 0..<6 where !translation.isHittable { app.swipeUp() }  // the list builds rows lazily
+        XCTAssertTrue(translation.waitForExistence(timeout: 5))
+        XCTAssertTrue(translation.label.contains("Translation") && translation.label.contains("Arabic"), translation.label)
+        XCTAssertTrue(translation.isSelected, "the new version is shown")
+        XCTAssertTrue(app.buttons["fieldRow.document_number"].exists, "the details are the document's, unchanged")
+        snapshot(app, "detail-two-versions")
+        original.tap()
+        XCTAssertTrue(original.isSelected)
+        translation.tap()
+        XCTAssertTrue(translation.isSelected)
+
+        // Delete the translation: back to a single version, without version UI.
+        openMore(app)
+        app.buttons["Manage Versions…"].tap()
+        let row = app.buttons["manageVersion.1"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.swipeLeft()
+        app.buttons["Delete"].firstMatch.tap()
+        let confirm = app.buttons["confirmDeleteVersion"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        let page = app.buttons["attachment.0"]
+        XCTAssertTrue(page.waitForExistence(timeout: 5), "the original's page is still there")
+        XCTAssertFalse(app.buttons["version.0"].exists, "one version again: no version UI")
+    }
+
+    /// Three versions: chips switch the pages shown, and the full-screen show mode opens on the chosen version
+    /// and can switch versions itself.
+    func testSwitchVersionsAndShowFullScreen() {
+        let app = XCUIApplication()
+        app.launchEnvironment["DOCWALLET_DATA_SUFFIX"] = "UITests"
+        app.launchArguments += [
+            "-resetTestData", "-seedScreenshotData", "-seedVersions", "-AppleLanguages", "(en)", "-AppleLocale", "en_GB",
+        ]
+        app.launch()
+        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Marriage'")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 15))
+        card.tap()
+        let tip = app.buttons["dismissProtectionTip"]
+        if tip.waitForExistence(timeout: 5) { tip.tap() }
+
+        let translation = app.buttons["version.2"]
+        for _ in 0..<6 where !translation.isHittable { app.swipeUp() }
+        XCTAssertTrue(app.buttons["version.0"].isSelected, "opens on the first version")
+        XCTAssertTrue(showing("Front", in: app).exists)
+        translation.tap()
+        XCTAssertTrue(translation.isSelected)
+        XCTAssertTrue(showing("Page 3", in: app).waitForExistence(timeout: 5), "the translation's three pages")
+        XCTAssertFalse(showing("Front", in: app).exists)
+
+        app.buttons["showVersion"].tap()
+        let close = app.buttons["closeFullScreen"]
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        let shownTranslation = app.buttons["shownVersion.2"]
+        XCTAssertTrue(shownTranslation.waitForExistence(timeout: 5))
+        XCTAssertTrue(shownTranslation.isSelected, "show mode opens on the selected version")
+        snapshot(app, "versions-full-screen")
+        app.buttons["shownVersion.1"].tap()
+        XCTAssertTrue(app.buttons["shownVersion.1"].isSelected)
+        XCTAssertTrue(close.exists)
+        close.tap()
+        XCTAssertTrue(app.buttons["showVersion"].waitForExistence(timeout: 5))
+    }
+
     /// A typed day outside the days the wheel allows (a birth date in the future) can't be saved.
     func testTypedDateOutsideTheAllowedDaysIsRefused() {
         let app = launch(reset: true)

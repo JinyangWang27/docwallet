@@ -185,20 +185,19 @@ struct DocumentDetailView: View {
         Section("Attachments") {
             let versions = document.sortedVersions
             if versions.count > 1, let selected = selectedVersion {
-                HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 6) {
                     VersionChips(
                         versions: versions,
                         selection: Binding(get: { selected.id }, set: { selectedVersionID = $0 }))
-                    Button { show(selected) } label: {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                            .frame(minWidth: 32, minHeight: 32)
+                    if !selected.label.isEmpty {
+                        Text(selected.label).font(.footnote).foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.borderless)
-                    .disabled(selected.attachments.isEmpty)
-                    .accessibilityLabel(Text("Show Full Screen"))
-                    .accessibilityIdentifier("showVersion")
                 }
-                .listRowSeparator(.hidden)
+                Button { show(selected) } label: {
+                    Label("Show Full Screen", systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+                .disabled(selected.attachments.isEmpty)
+                .accessibilityIdentifier("showVersion")
             }
             let shown = selectedVersion?.sortedAttachments ?? []
             if shown.isEmpty {

@@ -96,6 +96,48 @@ final class ScreenshotUITests: XCTestCase {
         }
     }
 
+    /// A marriage certificate in three versions (original, attestation, translation): the detail screen with
+    /// the version chips, a switched version, the show mode, and the same at a large text size.
+    /// `TEST_RUNNER_SCREENSHOT_PREFIX` names the files (e.g. `light-`).
+    func testCaptureVersions() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let dir = env["SCREENSHOT_DIR"] else { throw XCTSkip("set TEST_RUNNER_SCREENSHOT_DIR to capture") }
+        let language = env["SCREENSHOT_LANG"] ?? "en-GB"
+        let prefix = env["SCREENSHOT_PREFIX"] ?? ""
+        var extra = ["-seedVersions"]
+        if let size = env["SCREENSHOT_TEXT_SIZE"] { extra += ["-UIPreferredContentSizeCategoryName", size] }
+        let app = launch(language, extra: extra)
+        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", language.hasPrefix("zh") ? "结婚证" : "Marriage")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 15))
+        card.tap()
+        let tip = app.buttons["dismissProtectionTip"]
+        if tip.waitForExistence(timeout: 3) { tip.tap() }
+        sleep(1)
+        save("\(prefix)versions-1-detail-top", dir)
+        let chip = app.buttons["version.2"]
+        for _ in 0..<6 where !chip.isHittable { app.swipeUp() }
+        sleep(1)
+        save("\(prefix)versions-2-original", dir)
+        chip.tap()
+        sleep(1)
+        save("\(prefix)versions-3-translation", dir)
+        app.buttons["showVersion"].tap()
+        XCTAssertTrue(app.buttons["closeFullScreen"].waitForExistence(timeout: 10))
+        sleep(2)
+        save("\(prefix)versions-4-show", dir)
+        app.buttons["closeFullScreen"].tap()
+        app.navigationBars.buttons.matching(NSPredicate(format: "label == 'More' OR label == '更多'")).firstMatch.tap()
+        let manage = app.buttons[language.hasPrefix("zh") ? "管理版本…" : "Manage Versions…"]
+        if manage.waitForExistence(timeout: 3) {
+            manage.tap()
+            sleep(1)
+            save("\(prefix)versions-5-manage", dir)
+            app.buttons["manageVersion.2"].tap()
+            sleep(1)
+            save("\(prefix)versions-6-edit", dir)
+        }
+    }
+
     private func save(_ name: String, _ dir: String) {
         let png = XCUIScreen.main.screenshot().pngRepresentation
         let url = URL(fileURLWithPath: dir).appendingPathComponent("\(name).png")

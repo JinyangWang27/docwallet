@@ -14,14 +14,13 @@ struct VersionChips: View {
     var onDark = false
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(Array(versions.enumerated()), id: \.element.id) { index, version in
-                    chip(version, index: index)
-                }
+        // Wrapped, not scrolled: every version stays in view, at any text size.
+        FlowLayout(spacing: 8) {
+            ForEach(Array(versions.enumerated()), id: \.element.id) { index, version in
+                chip(version, index: index)
             }
-            .padding(.vertical, 2)
         }
+        .padding(.vertical, 2)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Versions"))
     }
@@ -31,9 +30,12 @@ struct VersionChips: View {
         return Button {
             selection = version.id
         } label: {
-            Label(version.title, systemImage: version.kind.symbol)
+            HStack(spacing: 6) {
+                Image(systemName: version.kind.symbol).imageScale(.small)
+                Text(VersionTitle.text(kind: version.kind, language: version.language, label: ""))
+            }
                 .font(.subheadline.weight(selected ? .semibold : .regular))
-                .lineLimit(1)
+                .lineLimit(2)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
                 .foregroundStyle(foreground(selected))
@@ -42,19 +44,70 @@ struct VersionChips: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(version.accessibilityTitle))
-        .accessibilityValue(Text("\(version.attachments.count) pages"))
+        .accessibilityValue(Text("\(version.pageCount) pages"))
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("version.\(index)")
+        .accessibilityIdentifier("\(onDark ? "shownVersion" : "version").\(index)")
     }
 
     private func foreground(_ selected: Bool) -> AnyShapeStyle {
-        if selected { return AnyShapeStyle(onDark ? Color.black : Color.white) }
+        // On the accent, the background colour reads in both modes (the accent is lighter in dark mode).
+        if selected { return AnyShapeStyle(onDark ? Color.black : Color(.systemBackground)) }
         return onDark ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary)
     }
 
     private func background(_ selected: Bool) -> AnyShapeStyle {
         if selected { return onDark ? AnyShapeStyle(Color.white) : AnyShapeStyle(Color.accentColor) }
         return onDark ? AnyShapeStyle(Color.white.opacity(0.2)) : AnyShapeStyle(Color(.tertiarySystemFill))
+    }
+}
+
+/// Lays out its children in rows, wrapping to the next row when one is full.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(subviews, width: proposal.width ?? .infinity)
+        let width = rows.map { $0.width }.max() ?? 0
+        let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1))
+        return CGSize(width: proposal.width ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in arrange(subviews, width: bounds.width) {
+            var x = bounds.minX
+            for (index, size) in row.items {
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + spacing
+        }
+    }
+
+    private struct Row {
+        var items: [(Int, CGSize)] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat) -> [Row] {
+        var rows: [Row] = [Row()]
+        for index in subviews.indices {
+            var size = subviews[index].sizeThatFits(.unspecified)
+            size.width = min(size.width, width)
+            if size.width != subviews[index].sizeThatFits(.unspecified).width {
+                size = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil))
+            }
+            if !rows[rows.count - 1].items.isEmpty, rows[rows.count - 1].width + spacing + size.width > width {
+                rows.append(Row())
+            }
+            var row = rows[rows.count - 1]
+            row.width += (row.items.isEmpty ? 0 : spacing) + size.width
+            row.height = max(row.height, size.height)
+            row.items.append((index, size))
+            rows[rows.count - 1] = row
+        }
+        return rows
     }
 }
 
@@ -400,7 +453,7 @@ struct ManageVersionsView: View {
                             Label {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(version.title)
-                                    Text("\(version.attachments.count) pages").font(.caption).foregroundStyle(.secondary)
+                                    Text("\(version.pageCount) pages").font(.caption).foregroundStyle(.secondary)
                                 }
                             } icon: {
                                 Image(systemName: version.kind.symbol)
@@ -429,7 +482,7 @@ struct ManageVersionsView: View {
                 Button("Delete Version", role: .destructive) { delete(version) }
                     .accessibilityIdentifier("confirmDeleteVersion")
             } message: { version in
-                Text("Its \(version.attachments.count) pages will be removed from this device. The details stay.")
+                Text("Its \(version.pageCount) pages will be removed from this device. The details stay.")
             }
             .alert("Something Went Wrong", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
                 Button("OK", role: .cancel) {}

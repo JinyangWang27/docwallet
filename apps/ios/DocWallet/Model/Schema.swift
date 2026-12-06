@@ -331,6 +331,8 @@ extension DocumentField {
 extension DocumentVersion {
     var kind: VersionKind { versionKindFromName(name: kindRaw) ?? .other }
     var sortedAttachments: [DocumentAttachment] { attachments.sorted { $0.sortIndex < $1.sortIndex } }
+    /// Pages, counting every page of a PDF.
+    var pageCount: Int { attachments.reduce(0) { $0 + max(1, $1.pageCount) } }
 }
 
 extension DocumentAttachment {

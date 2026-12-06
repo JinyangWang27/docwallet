@@ -363,6 +363,16 @@
         }
       }
     },
+    "A document keeps at least one version. Deleting a version removes its pages from this device.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证件至少保留一个版本。删除版本会从本设备上移除该版本的页面。"
+          }
+        }
+      }
+    },
     "A notification on this device before the document expires.": {
       "localizations": {
         "zh-Hans": {
@@ -403,6 +413,16 @@
         }
       }
     },
+    "Add Pages": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加页面"
+          }
+        }
+      }
+    },
     "Add Person": {
       "localizations": {
         "zh-Hans": {
@@ -419,6 +439,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "添加扫描件或文件"
+          }
+        }
+      }
+    },
+    "Add Version": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加版本"
+          }
+        }
+      }
+    },
+    "Add Version…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加版本…"
           }
         }
       }
@@ -449,6 +489,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "添加其他名称"
+          }
+        }
+      }
+    },
+    "Add the pages of this version: scan them, or choose photos or files.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加此版本的页面：扫描，或选择照片或文件。"
           }
         }
       }
@@ -566,6 +616,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "附件"
+          }
+        }
+      }
+    },
+    "Attestation": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "认证"
           }
         }
       }
@@ -908,6 +968,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "证书"
+          }
+        }
+      }
+    },
+    "Certified Copy": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "核证副本"
           }
         }
       }
@@ -1400,6 +1470,16 @@
         }
       }
     },
+    "Delete Version": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除版本"
+          }
+        }
+      }
+    },
     "Details": {
       "localizations": {
         "zh-Hans": {
@@ -1450,12 +1530,32 @@
         }
       }
     },
+    "Discard Pages": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放弃页面"
+          }
+        }
+      }
+    },
     "Discard changes?": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "放弃更改？"
+          }
+        }
+      }
+    },
+    "Discard this version?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放弃此版本？"
           }
         }
       }
@@ -1703,6 +1803,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "编辑成员"
+          }
+        }
+      }
+    },
+    "Edit Version": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编辑版本"
           }
         }
       }
@@ -2408,6 +2518,34 @@
         }
       }
     },
+    "Its %lld pages will be removed from this device. The details stay.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Its %lld page will be removed from this device. The details stay."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Its %lld pages will be removed from this device. The details stay."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其 %lld 页将从本设备上移除，证件信息会保留。"
+          }
+        }
+      }
+    },
     "Its details appear here.": {
       "localizations": {
         "zh-Hans": {
@@ -2418,12 +2556,32 @@
         }
       }
     },
+    "Kind": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "类型"
+          }
+        }
+      }
+    },
     "Label": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "标签"
+          }
+        }
+      }
+    },
+    "Label (optional)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "标签（可选）"
           }
         }
       }
@@ -2498,6 +2656,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "机读区 (MRZ)"
+          }
+        }
+      }
+    },
+    "Manage Versions…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理版本…"
           }
         }
       }
@@ -2750,6 +2918,16 @@
         }
       }
     },
+    "No pages": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有页面"
+          }
+        }
+      }
+    },
     "No scans or files": {
       "localizations": {
         "zh-Hans": {
@@ -2937,6 +3115,16 @@
         }
       }
     },
+    "Original": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原件"
+          }
+        }
+      }
+    },
     "Other": {
       "localizations": {
         "zh-Hans": {
@@ -2953,6 +3141,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "其他证件"
+          }
+        }
+      }
+    },
+    "Other Language": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他语言"
+          }
+        }
+      }
+    },
+    "Other Language…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他语言…"
           }
         }
       }
@@ -3021,6 +3229,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "页面预览"
+          }
+        }
+      }
+    },
+    "Pages": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "页面"
+          }
+        }
+      }
+    },
+    "Pages of a translation or attestation aren't read: the details stay as they are.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不会读取翻译件或认证的页面，证件信息保持不变。"
           }
         }
       }
@@ -3615,6 +3843,16 @@
         }
       }
     },
+    "Search languages": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索语言"
+          }
+        }
+      }
+    },
     "Search types": {
       "localizations": {
         "zh-Hans": {
@@ -3976,6 +4214,16 @@
         }
       }
     },
+    "The details of the document are shared by all its versions.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证件信息由所有版本共用。"
+          }
+        }
+      }
+    },
     "The document couldn't be saved. Nothing was changed.": {
       "localizations": {
         "zh-Hans": {
@@ -4016,6 +4264,46 @@
         }
       }
     },
+    "The version couldn't be deleted.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法删除此版本。"
+          }
+        }
+      }
+    },
+    "The version couldn't be saved.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存此版本。"
+          }
+        }
+      }
+    },
+    "The version couldn't be saved. Nothing was changed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存此版本，未做任何更改。"
+          }
+        }
+      }
+    },
+    "The versions couldn't be reordered.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法调整版本顺序。"
+          }
+        }
+      }
+    },
     "Their %lld documents move to %@, and %@ is removed from People.": {
       "localizations": {
         "zh-Hans": {
@@ -4042,6 +4330,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "以下信息将被移除：%@"
+          }
+        }
+      }
+    },
+    "These pages are stored encrypted on this device. They aren't read for details.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些页面在本设备上加密保存，不会被读取来填写证件信息。"
+          }
+        }
+      }
+    },
+    "These pages couldn't be opened.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法打开这些页面。"
           }
         }
       }
@@ -4170,6 +4478,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "触控 ID"
+          }
+        }
+      }
+    },
+    "Translation": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翻译件"
           }
         }
       }
@@ -4398,6 +4716,16 @@
         }
       }
     },
+    "Versions": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "版本"
+          }
+        }
+      }
+    },
     "View %@": {
       "localizations": {
         "zh-Hans": {
@@ -4528,6 +4856,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "你的名字"
+          }
+        }
+      }
+    },
+    "e.g. MOFA attestation": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "例如：外交部认证"
           }
         }
       }
