@@ -15,6 +15,11 @@ struct DocumentExportContent {
         let label: String
         let kind: AttachmentKind
         let data: Data
+        /// The version's title, when the document has more than one.
+        var version: String? = nil
+
+        /// What each exported page is captioned with: the version (if any), then the page's label.
+        var caption: String { [version ?? "", label].filter { !$0.isEmpty }.joined(separator: " · ") }
     }
 
     let title: String
@@ -71,7 +76,8 @@ struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
-/// Renders a document as an A4 PDF: a details page, then every attachment page in order.
+/// Renders a document as an A4 PDF: a details page, then every attachment page in order (all versions, in
+/// their order, each page captioned with its version when there are several).
 enum DocumentPDF {
     static let pageSize = CGSize(width: 595.2, height: 841.8)  // A4 in points
     static let margin: CGFloat = 48
@@ -83,11 +89,11 @@ enum DocumentPDF {
             switch attachment.kind {
             case .image:
                 if let image = UIImage(data: attachment.data) {
-                    append(imagePDF(image, caption: attachment.label, footer: footer), to: output)
+                    append(imagePDF(image, caption: attachment.caption, footer: footer), to: output)
                 }
             case .pdf:
                 if let source = PDFDocument(data: attachment.data) {
-                    append(pdfPagesPDF(source, caption: attachment.label, footer: footer), to: output)
+                    append(pdfPagesPDF(source, caption: attachment.caption, footer: footer), to: output)
                 }
             }
         }

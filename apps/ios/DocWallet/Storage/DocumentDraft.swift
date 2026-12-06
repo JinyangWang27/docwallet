@@ -26,8 +26,20 @@ struct DraftField: Identifiable, Equatable {
     var hasForbiddenLabel: Bool { isCustom && isForbiddenFieldLabel(label: label) }
 }
 
+/// A version of the document as the editor sees it: its pages are the draft attachments with its id.
+struct DraftVersion: Identifiable, Equatable {
+    var id = UUID()
+    var kind: VersionKind
+    var language: String?
+    var label: String = ""
+
+    var title: String { VersionTitle.text(kind: kind, language: language, label: label) }
+}
+
 struct DraftAttachment: Identifiable {
     var id = UUID()
+    /// The version these pages belong to; `nil` means the draft's first version.
+    var versionID: UUID?
     var kind: AttachmentKind
     var label: String
     var pageCount: Int
@@ -70,7 +82,10 @@ final class DocumentDraft: Identifiable {
     var remembersScannedName = true
     var title: String
     var fields: [DraftField]
+    /// Pages of every version; each version's pages are in this order. See `pages(of:)`.
     var attachments: [DraftAttachment]
+    /// At least one. A new document starts with one Original version.
+    var versions: [DraftVersion]
     var reminderDays: Int?
     /// The reminder a new document of this type starts with, to tell whether the user changed it.
     private var defaultReminderDays: Int?
@@ -80,7 +95,7 @@ final class DocumentDraft: Identifiable {
 
     init(
         existingID: UUID?, type: DocumentType, holderID: UUID?, title: String, fields: [DraftField],
-        attachments: [DraftAttachment], reminderDays: Int?
+        attachments: [DraftAttachment], versions: [DraftVersion] = [], reminderDays: Int?
     ) {
         self.existingID = existingID
         self.type = type
@@ -88,6 +103,7 @@ final class DocumentDraft: Identifiable {
         self.title = title
         self.fields = fields
         self.attachments = attachments
+        self.versions = versions.isEmpty ? [DraftVersion(kind: .original)] : versions
         self.reminderDays = reminderDays
     }
 
@@ -158,7 +174,55 @@ final class DocumentDraft: Identifiable {
     var contentSignature: [String] {
         [type.rawValue, holderID?.uuidString ?? "", title, String(reminderDays ?? -1), String(remembersScannedName)]
             + fields.map { "\($0.id)|\($0.label)|\($0.value)|\($0.isProtected)" }
-            + attachments.map { "\($0.id)|\($0.label)" }
+            + attachments.map { "\($0.id)|\($0.label)|\($0.versionID?.uuidString ?? "")" }
+            + versions.map { "\($0.id)|\($0.kind.rawValue)|\($0.language ?? "")|\($0.label)" }
+    }
+
+    // MARK: Versions
+
+    /// The version an attachment belongs to (the first one when it names none or one that isn't there).
+    func versionID(of attachment: DraftAttachment) -> UUID {
+        if let id = attachment.versionID, versions.contains(where: { $0.id == id }) { return id }
+        return versions[0].id
+    }
+
+    /// Indices into `attachments` of one version's pages, in order.
+    func pageIndices(of versionID: UUID) -> [Int] {
+        attachments.indices.filter { self.versionID(of: attachments[$0]) == versionID }
+    }
+
+    func version(of attachment: DraftAttachment) -> DraftVersion? {
+        let id = versionID(of: attachment)
+        return versions.first { $0.id == id }
+    }
+
+    /// New pages whose text may be read for suggestions: those of versions whose kind carries the document's own
+    /// text (see `VersionKind.readsForSuggestions`). Pages added to a translation or attestation are never read.
+    var readableNewAttachments: [DraftAttachment] {
+        attachments.filter { $0.newData != nil && version(of: $0)?.kind.readsForSuggestions == true }
+    }
+
+    /// Removes pages of one version, by their offsets within that version.
+    func removePages(of versionID: UUID, atOffsets offsets: IndexSet) {
+        let indices = pageIndices(of: versionID)
+        attachments.remove(atOffsets: IndexSet(offsets.compactMap { $0 < indices.count ? indices[$0] : nil }))
+    }
+
+    /// Moves pages within one version, with offsets within that version (as `onMove` gives them).
+    func movePages(of versionID: UUID, fromOffsets source: IndexSet, toOffset destination: Int) {
+        let indices = pageIndices(of: versionID)
+        var pages = indices.map { attachments[$0] }
+        pages.move(fromOffsets: source, toOffset: destination)
+        for (slot, page) in zip(indices, pages) { attachments[slot] = page }
+    }
+
+    /// Appends pages to a version, labelled front, back, then numbered within that version.
+    func addPages(_ pages: [DraftAttachment], to versionID: UUID) {
+        for var page in pages {
+            page.versionID = versionID
+            page.label = nextAttachmentLabel(for: page.kind, in: versionID)
+            attachments.append(page)
+        }
     }
 
     /// Issue/expiry fields feed the plaintext index and reminders, so they cannot be protected.
@@ -283,10 +347,11 @@ final class DocumentDraft: Identifiable {
             .sorted()
     }
 
-    /// Default label for the next attachment: front, back, then numbered pages.
-    func nextAttachmentLabel(for kind: AttachmentKind) -> String {
+    /// Default label for the next attachment of a version (the first by default): front, back, then numbered pages.
+    func nextAttachmentLabel(for kind: AttachmentKind, in versionID: UUID? = nil) -> String {
         if kind == .pdf { return String(localized: "PDF") }
-        let images = attachments.filter { $0.kind == .image }.count
+        let version = versionID ?? versions[0].id
+        let images = attachments.filter { $0.kind == .image && self.versionID(of: $0) == version }.count
         switch images {
         case 0: return String(localized: "Front")
         case 1: return String(localized: "Back")

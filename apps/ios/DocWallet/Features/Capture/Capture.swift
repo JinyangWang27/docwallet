@@ -213,6 +213,8 @@ struct PDFKitView: UIViewRepresentable {
     var background: UIColor = .systemGroupedBackground
     /// One page at a time, swiped sideways (the full-screen show mode).
     var singlePage = false
+    /// The page shown first.
+    var startPage = 0
 
     func makeUIView(context: Context) -> PDFView {
         let view = PDFView()
@@ -221,6 +223,10 @@ struct PDFKitView: UIViewRepresentable {
         if singlePage { view.usePageViewController(true) }
         view.backgroundColor = background
         view.document = document
+        if startPage > 0, let page = document.page(at: startPage) {
+            // After the first layout pass, or the page view controller ignores it.
+            DispatchQueue.main.async { view.go(to: page) }
+        }
         return view
     }
 

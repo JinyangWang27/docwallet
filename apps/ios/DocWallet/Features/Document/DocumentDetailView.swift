@@ -18,7 +18,11 @@ struct DocumentDetailView: View {
     @State private var confirmDelete = false
     @State private var toast: String?
     @State private var deleteError = false
-    @State private var presenting: AttachmentPreview?
+    @State private var presenting: VersionPresentation?
+    /// The version whose pages are shown (the first when `nil` or gone).
+    @State private var selectedVersionID: UUID?
+    @State private var addingVersion = false
+    @State private var managingVersions = false
     @AppStorage(AppSettings.protectionTipDismissedKey) private var tipDismissed = false
 
     private var template: DocumentTemplate { document.type.template }
@@ -68,6 +72,16 @@ struct DocumentDetailView: View {
                 Button("Edit") { edit() }
             }
             ToolbarItem(placement: .secondaryAction) {
+                Button { addingVersion = true } label: { Label("Add Version…", systemImage: "plus.square.on.square") }
+                    .accessibilityIdentifier("addVersion")
+            }
+            if document.versions.count > 1 {
+                ToolbarItem(placement: .secondaryAction) {
+                    Button { managingVersions = true } label: { Label("Manage Versions…", systemImage: "square.stack") }
+                        .accessibilityIdentifier("manageVersions")
+                }
+            }
+            ToolbarItem(placement: .secondaryAction) {
                 Button { exportPDF() } label: { Label("Export as PDF", systemImage: "square.and.arrow.up") }
                     .disabled(exporting)
                     .accessibilityIdentifier("exportPDF")
@@ -84,7 +98,11 @@ struct DocumentDetailView: View {
         .alert("Couldn't Delete", isPresented: $deleteError) { Button("OK", role: .cancel) {} }
         .sheet(item: $editingDraft) { draft in DocumentEditorView(draft: draft) }
         .sheet(item: $viewing) { AttachmentViewer(preview: $0) }
-        .fullScreenCover(item: $presenting) { AttachmentPresenter(preview: $0) }
+        .fullScreenCover(item: $presenting) { VersionPresenter(document: document, presentation: $0) }
+        .sheet(isPresented: $addingVersion) {
+            AddVersionView(document: document) { selectedVersionID = $0.id }
+        }
+        .sheet(isPresented: $managingVersions) { ManageVersionsView(document: document) }
         .sheet(item: $sharing) { ShareSheet(file: $0) }
         .overlay(alignment: .bottom) {
             if let toast { Toast(text: toast) }
@@ -157,12 +175,36 @@ struct DocumentDetailView: View {
         }
     }
 
+    private var selectedVersion: DocumentVersion? {
+        let versions = document.sortedVersions
+        return versions.first { $0.id == selectedVersionID } ?? versions.first
+    }
+
+    /// With one version, its pages as they always were. With several, chips choose the version whose pages show.
     private var attachmentsSection: some View {
         Section("Attachments") {
-            if document.attachments.isEmpty {
+            let versions = document.sortedVersions
+            if versions.count > 1, let selected = selectedVersion {
+                HStack(spacing: 8) {
+                    VersionChips(
+                        versions: versions,
+                        selection: Binding(get: { selected.id }, set: { selectedVersionID = $0 }))
+                    Button { show(selected) } label: {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .frame(minWidth: 32, minHeight: 32)
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(selected.attachments.isEmpty)
+                    .accessibilityLabel(Text("Show Full Screen"))
+                    .accessibilityIdentifier("showVersion")
+                }
+                .listRowSeparator(.hidden)
+            }
+            let shown = selectedVersion?.sortedAttachments ?? []
+            if shown.isEmpty {
                 Text("No scans or files").foregroundStyle(.secondary)
             }
-            ForEach(document.sortedAttachments) { attachment in
+            ForEach(shown) { attachment in
                 let available = store.attachmentFileExists(attachment)
                 Button {
                     open(attachment)
@@ -198,6 +240,7 @@ struct DocumentDetailView: View {
                     }
                 }
                 .accessibilityAction(named: Text("Show Full Screen")) { open(attachment, fullScreen: true) }
+                .accessibilityHint(versions.count > 1 ? Text(selectedVersion?.accessibilityTitle ?? "") : Text(verbatim: ""))
                 .accessibilityIdentifier("attachment.\(attachment.sortIndex)")
             }
         }
@@ -244,7 +287,21 @@ struct DocumentDetailView: View {
         }
     }
 
+    /// The full-screen show mode, on the given version's pages (from a given page).
+    private func show(_ version: DocumentVersion, from attachment: DocumentAttachment? = nil) {
+        Task {
+            await handler.run { method in
+                let pages = try await VersionPages.load(version, from: store, method: method)
+                presenting = VersionPresentation(pages: pages, startAttachment: attachment?.id)
+            }
+        }
+    }
+
     private func open(_ attachment: DocumentAttachment, fullScreen: Bool = false) {
+        if fullScreen, let version = attachment.version {
+            show(version, from: attachment)
+            return
+        }
         Task {
             await handler.run { method in
                 let data = try await store.attachmentData(attachment, method: method)
@@ -254,7 +311,7 @@ struct DocumentDetailView: View {
                 let preview = AttachmentPreview(
                     title: attachment.label, document: pdf,
                     file: .attachment(data, kind: attachment.kind, documentTitle: document.title, label: attachment.label))
-                if fullScreen { presenting = preview } else { viewing = preview }
+                viewing = preview
             }
         }
     }

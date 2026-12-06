@@ -400,11 +400,13 @@ final class WalletStoreTests: XCTestCase {
     /// Builds a backup file directly, as an untrusted third party could.
     private func craftedBackup(fields: [FieldDto], attachments: [(AttachmentDto, Data)]) throws -> Data {
         let person = PersonDto(id: UUID().uuidString, displayName: "Sam", notes: nil, aliases: [])
+        let id = UUID().uuidString
         let doc = DocumentDto(
-            id: UUID().uuidString, documentType: .bankCard, holderId: person.id, title: "Card",
+            id: id, documentType: .bankCard, holderId: person.id, title: "Card",
             issueDate: nil, expiryDate: nil, reminderDays: nil, notes: nil, fields: fields,
-            attachments: attachments.map(\.0), lifecycle: Lifecycle(createdAt: 0, updatedAt: 0))
-        let json = try encodeWallet(wallet: WalletDto(schemaVersion: 1, people: [person], documents: [doc]))
+            versions: [legacyVersion(documentId: id, attachments: attachments.map(\.0))],
+            lifecycle: Lifecycle(createdAt: 0, updatedAt: 0))
+        let json = try encodeWallet(wallet: WalletDto(schemaVersion: walletSchemaVersion(), people: [person], documents: [doc]))
         let files = Dictionary(uniqueKeysWithValues: attachments.map { (UUID(uuidString: $0.0.id)!, $0.1) })
         return try BackupFile.seal(walletJSON: json, attachments: files, password: "password1", iterations: 1_000)
     }

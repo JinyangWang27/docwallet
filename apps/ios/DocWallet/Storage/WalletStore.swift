@@ -7,6 +7,9 @@ enum StoreError: Error, Equatable {
     case holderRequired
     case forbiddenField
     case notFound
+    /// A document keeps at least one version.
+    case lastVersion
+    case noPages
 }
 
 /// All persistence and the only route to protected plaintext.
@@ -199,20 +202,45 @@ final class WalletStore {
         document.issueDate = indexValue(template.issueDateKey)
         document.expiryDate = indexValue(template.expiryDateKey)
 
-        // Attachments: new files are encrypted to disk before the save, and tracked for rollback.
+        // Versions: the draft's, in its order. Versions are only removed by `deleteVersion`.
+        let existingVersions = Dictionary(uniqueKeysWithValues: document.versions.map { ($0.id, $0) })
+        var versions: [UUID: DocumentVersion] = [:]
+        for (i, v) in draft.versions.enumerated() {
+            let model = existingVersions[v.id] ?? DocumentVersion(id: v.id, kindRaw: v.kind.rawValue, language: nil, label: "", sortIndex: i)
+            if existingVersions[v.id] == nil {
+                context.insert(model)
+                model.document = document
+            }
+            set(model, kind: v.kind, language: v.language, label: v.label)
+            model.sortIndex = i
+            versions[v.id] = model
+        }
+        for (i, model) in document.versions.filter({ versions[$0.id] == nil }).sorted(by: { $0.sortIndex < $1.sortIndex }).enumerated() {
+            model.sortIndex = draft.versions.count + i
+        }
+
+        // Attachments: new files are encrypted to disk before the save, and tracked for rollback. Each is
+        // numbered within its version.
         let existingAttachments = Dictionary(uniqueKeysWithValues: document.attachments.map { ($0.id, $0) })
-        for (i, a) in draft.attachments.enumerated() {
+        var nextIndex: [UUID: Int] = [:]
+        for a in draft.attachments {
+            let versionID = draft.versionID(of: a)
+            guard let version = versions[versionID] else { continue }
+            let index = nextIndex[versionID, default: 0]
+            nextIndex[versionID] = index + 1
             if let data = a.newData {
                 try attachmentStore.write(data, id: a.id)
                 written.append(a.id)
                 let model = DocumentAttachment(
                     id: a.id, kindRaw: a.kind.rawValue, label: a.label, pageCount: a.pageCount,
-                    byteCount: data.count, sortIndex: i)
+                    byteCount: data.count, sortIndex: index)
                 context.insert(model)
                 model.document = document
+                model.version = version
             } else if let model = existingAttachments[a.id] {
                 model.label = a.label
-                model.sortIndex = i
+                model.sortIndex = index
+                model.version = version
             }
         }
         let keptAttachments = Set(draft.attachments.map(\.id))
@@ -228,6 +256,79 @@ final class WalletStore {
         try saveOrRollback()
         removeFiles(attachmentIDs)
         reminders?.cancel(documentID: id)
+    }
+
+    private func set(_ version: DocumentVersion, kind: VersionKind, language: String?, label: String) {
+        version.kindRaw = kind.rawValue
+        version.language = language.flatMap { normalizeLanguageTag(tag: $0) }
+        version.label = normalizeVersionLabel(label: label) ?? ""
+    }
+
+    // MARK: Versions
+
+    /// Adds a version with its pages (new, in memory) after the document's other versions. Its files are
+    /// encrypted before the save; any failure removes them again and changes nothing.
+    @discardableResult
+    func addVersion(
+        to document: WalletDocument, kind: VersionKind, language: String?, label: String, pages: [DraftAttachment]
+    ) throws -> DocumentVersion {
+        guard !pages.isEmpty, pages.allSatisfy({ $0.newData != nil }) else { throw StoreError.noPages }
+        var written: [UUID] = []
+        do {
+            let version = DocumentVersion(
+                kindRaw: kind.rawValue, language: nil, label: "",
+                sortIndex: (document.versions.map(\.sortIndex).max() ?? -1) + 1)
+            set(version, kind: kind, language: language, label: label)
+            context.insert(version)
+            version.document = document
+            for (i, page) in pages.enumerated() {
+                guard let data = page.newData else { continue }
+                try attachmentStore.write(data, id: page.id)
+                written.append(page.id)
+                let model = DocumentAttachment(
+                    id: page.id, kindRaw: page.kind.rawValue, label: page.label, pageCount: page.pageCount,
+                    byteCount: data.count, sortIndex: i)
+                context.insert(model)
+                model.document = document
+                model.version = version
+            }
+            document.updatedAt = .now
+            try context.save()
+            return version
+        } catch {
+            context.rollback()
+            removeFiles(written)
+            throw error
+        }
+    }
+
+    func updateVersion(_ version: DocumentVersion, kind: VersionKind, language: String?, label: String) throws {
+        set(version, kind: kind, language: language, label: label)
+        version.document?.updatedAt = .now
+        try saveOrRollback()
+    }
+
+    /// Puts the document's versions in the given order (ids of all of them).
+    func reorderVersions(of document: WalletDocument, _ order: [UUID]) throws {
+        let byID = Dictionary(uniqueKeysWithValues: document.versions.map { ($0.id, $0) })
+        let ordered = order.compactMap { byID[$0] } + document.sortedVersions.filter { !order.contains($0.id) }
+        for (i, version) in ordered.enumerated() { version.sortIndex = i }
+        document.updatedAt = .now
+        try saveOrRollback()
+    }
+
+    /// Deletes a version, its pages and their encrypted files. The last version of a document can't be deleted.
+    func deleteVersion(_ version: DocumentVersion) throws {
+        guard let document = version.document else { throw StoreError.notFound }
+        guard document.versions.count > 1 else { throw StoreError.lastVersion }
+        let attachmentIDs = version.attachments.map(\.id)
+        let remaining = document.sortedVersions.filter { $0.id != version.id }
+        version.attachments.forEach { context.delete($0) }
+        context.delete(version)
+        for (i, v) in remaining.enumerated() { v.sortIndex = i }
+        document.updatedAt = .now
+        try saveOrRollback()
+        removeFiles(attachmentIDs)
     }
 
     /// Removes a single attachment whose file is missing or unreadable. Always user-initiated.
@@ -302,6 +403,20 @@ final class WalletStore {
         return try attachmentStore.read(attachment.id)
     }
 
+    /// Every page of a version, in order, for showing them together. Pages whose file is missing are left out.
+    func versionPages(
+        _ version: DocumentVersion, method: AuthMethod = .biometrics
+    ) async throws -> [(attachment: DocumentAttachment, data: Data)] {
+        try await authenticate(String(localized: "View \(version.title)"), method)
+        return try version.sortedAttachments.compactMap { attachment in
+            do {
+                return (attachment, try attachmentStore.read(attachment.id))
+            } catch AttachmentError.missing {
+                return nil
+            }
+        }
+    }
+
     /// Everything needed to export one document as a PDF: display-formatted details (protected values
     /// included) and the decrypted attachments. Needs an unlocked session, or authenticates for this action.
     /// Attachments whose file is missing are left out and counted.
@@ -324,14 +439,22 @@ final class WalletStore {
             let value = field.kind == .date ? ISODay.display(raw) : formatFieldForDisplay(kind: field.kind, value: raw)
             rows.append(.init(label: field.displayLabel, value: value))
         }
+        // Every version, in order. With more than one, each page is captioned with its version too.
+        let versions = document.sortedVersions
+        if versions.count > 1 {
+            rows.append(.init(label: String(localized: "Versions"), value: versions.map(\.title).joined(separator: "\n")))
+        }
         var attachments: [DocumentExportContent.Attachment] = []
         var missing = 0
-        for attachment in document.sortedAttachments {
-            do {
-                attachments.append(.init(label: attachment.label, kind: attachment.kind,
-                                         data: try attachmentStore.read(attachment.id)))
-            } catch AttachmentError.missing {
-                missing += 1
+        for version in versions {
+            for attachment in version.sortedAttachments {
+                do {
+                    attachments.append(.init(
+                        label: attachment.label, kind: attachment.kind, data: try attachmentStore.read(attachment.id),
+                        version: versions.count > 1 ? version.title : nil))
+                } catch AttachmentError.missing {
+                    missing += 1
+                }
             }
         }
         return DocumentExportContent(
@@ -366,11 +489,16 @@ final class WalletStore {
             (a.isCustom ? Int.max : order[a.key] ?? Int.max) < (b.isCustom ? Int.max : order[b.key] ?? Int.max)
         }
         let attachments = document.sortedAttachments.map {
-            DraftAttachment(id: $0.id, kind: $0.kind, label: $0.label, pageCount: $0.pageCount, newData: nil)
+            DraftAttachment(
+                id: $0.id, versionID: $0.version?.id, kind: $0.kind, label: $0.label, pageCount: $0.pageCount,
+                newData: nil)
+        }
+        let versions = document.sortedVersions.map {
+            DraftVersion(id: $0.id, kind: $0.kind, language: $0.language, label: $0.label)
         }
         return DocumentDraft(
             existingID: document.id, type: document.type, holderID: document.holder?.id, title: document.title,
-            fields: fields, attachments: attachments, reminderDays: document.reminderDays)
+            fields: fields, attachments: attachments, versions: versions, reminderDays: document.reminderDays)
     }
 
     // MARK: Reminders
@@ -467,15 +595,20 @@ final class WalletStore {
                         key: $0.key, label: $0.label, kind: $0.kind, sensitivity: $0.sensitivity,
                         protected: $0.isProtected, value: try plaintext(of: $0))
                 },
-                attachments: doc.sortedAttachments.filter { files[$0.id] != nil }.map {
-                    AttachmentDto(id: $0.id.uuidString, kind: $0.kind, label: $0.label)
+                versions: doc.sortedVersions.enumerated().map { i, v in
+                    VersionDto(
+                        id: v.id.uuidString, kind: v.kind, language: v.language, label: v.label.isEmpty ? nil : v.label,
+                        sortIndex: UInt32(i),
+                        attachments: v.sortedAttachments.filter { files[$0.id] != nil }.map {
+                            AttachmentDto(id: $0.id.uuidString, kind: $0.kind, label: $0.label)
+                        })
                 },
                 lifecycle: Lifecycle(
                     createdAt: Int64(doc.createdAt.timeIntervalSince1970),
                     updatedAt: Int64(doc.updatedAt.timeIntervalSince1970)))
         }
         let wallet = WalletDto(
-            schemaVersion: 1,
+            schemaVersion: walletSchemaVersion(),
             people: holders.map {
                 PersonDto(
                     id: $0.id.uuidString, displayName: $0.name, notes: $0.notes.isEmpty ? nil : $0.notes,
@@ -544,17 +677,28 @@ final class WalletStore {
                     context.insert(field)
                     field.document = doc
                 }
-                for (i, a) in d.attachments.enumerated() {
-                    guard let aid = UUID(uuidString: a.id), let bytes = files[aid] else { continue }
-                    let newID = UUID()
-                    try attachmentStore.write(bytes, id: newID)
-                    written.append(newID)
-                    let pages = a.kind == .pdf ? ImageProcessing.pdfPageCount(bytes) ?? 1 : 1
-                    let model = DocumentAttachment(
-                        id: newID, kindRaw: a.kind.rawValue, label: a.label ?? "", pageCount: pages,
-                        byteCount: bytes.count, sortIndex: i)
-                    context.insert(model)
-                    model.document = doc
+                // The core reads both backup formats: a schema 1 document arrives as one Original version.
+                // Versions and pages get new ids, like every restored file.
+                for (vi, v) in d.versions.enumerated() {
+                    let version = DocumentVersion(kindRaw: v.kind.rawValue, language: nil, label: "", sortIndex: vi)
+                    set(version, kind: v.kind, language: v.language, label: v.label ?? "")
+                    context.insert(version)
+                    version.document = doc
+                    var index = 0
+                    for a in v.attachments {
+                        guard let aid = UUID(uuidString: a.id), let bytes = files[aid] else { continue }
+                        let newID = UUID()
+                        try attachmentStore.write(bytes, id: newID)
+                        written.append(newID)
+                        let pages = a.kind == .pdf ? ImageProcessing.pdfPageCount(bytes) ?? 1 : 1
+                        let model = DocumentAttachment(
+                            id: newID, kindRaw: a.kind.rawValue, label: a.label ?? "", pageCount: pages,
+                            byteCount: bytes.count, sortIndex: index)
+                        context.insert(model)
+                        model.document = doc
+                        model.version = version
+                        index += 1
+                    }
                 }
                 restoredDocuments.append(doc)
             }
@@ -579,11 +723,13 @@ final class WalletStore {
     func eraseEverything() throws {
         let attachmentIDs = try context.fetch(FetchDescriptor<DocumentAttachment>()).map(\.id)
         let documentIDs = try context.fetch(FetchDescriptor<WalletDocument>()).map(\.id)
-        try context.delete(model: Holder.self)
-        try context.delete(model: WalletDocument.self)
-        try context.delete(model: DocumentField.self)
-        try context.delete(model: DocumentAttachment.self)
-        try context.save()
+        // Object by object: a batch delete can't nullify the attachment ↔ version relationship.
+        try context.fetch(FetchDescriptor<DocumentAttachment>()).forEach { context.delete($0) }
+        try context.fetch(FetchDescriptor<DocumentVersion>()).forEach { context.delete($0) }
+        try context.fetch(FetchDescriptor<DocumentField>()).forEach { context.delete($0) }
+        try context.fetch(FetchDescriptor<WalletDocument>()).forEach { context.delete($0) }
+        try context.fetch(FetchDescriptor<Holder>()).forEach { context.delete($0) }
+        try saveOrRollback()
         removeFiles(attachmentIDs)
         // Also files no record points to any more (e.g. left behind by an interrupted delete).
         attachmentStore.deleteAll()

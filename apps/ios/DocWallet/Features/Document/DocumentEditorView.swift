@@ -76,6 +76,8 @@ struct DocumentEditorView: View {
     @State private var typeWasDetected = false
     @State private var reviewing: ImportReviewModel?
     @State private var showingProtection = false
+    /// The version that scans, photos or files being added go to (the first one when `nil`).
+    @State private var addingTo: UUID?
     /// What the draft held when the editor opened, so Cancel only asks when something changed.
     @State private var initialSignature: [String]?
 
@@ -87,7 +89,8 @@ struct DocumentEditorView: View {
         upfrontIDs.formUnion(
             draft.fields.filter { !$0.isCustom && (primary.contains($0.key) || !$0.value.isEmpty) }.map(\.id))
     }
-    private var hasNewAttachments: Bool { draft.attachments.contains { $0.newData != nil } }
+    /// New pages that are read for suggestions: not those added to a translation or an attestation.
+    private var hasNewAttachments: Bool { !draft.readableNewAttachments.isEmpty }
 
     /// Whether Cancel would lose anything: an edit since the editor opened, or for a new document anything
     /// at all (a scan, its details) beyond the empty template.
@@ -115,7 +118,12 @@ struct DocumentEditorView: View {
                     }
                 }
 
-                attachmentsSection
+                if draft.versions.count > 1 {
+                    ForEach(draft.versions) { version in versionPagesSection(version) }
+                    scanStatusSection
+                } else {
+                    attachmentsSection
+                }
 
                 Section {
                     ForEach($draft.fields) { $field in
@@ -202,9 +210,8 @@ struct DocumentEditorView: View {
             }
             .fullScreenCover(isPresented: $showingScanner) {
                 DocumentScannerView { pages in
-                    pages.forEach { addAttachment($0, kind: .image, pageCount: 1) }
+                    add(pages.map { DraftAttachment(kind: .image, label: "", pageCount: 1, newData: $0) })
                     showingScanner = false
-                    if !pages.isEmpty { autofill() }
                 } onCancel: {
                     showingScanner = false
                 }
@@ -306,37 +313,89 @@ struct DocumentEditorView: View {
         if hasNewAttachments { autofill() }
     }
 
+    /// One document version (the usual case): its pages, as before versions existed.
     private var attachmentsSection: some View {
         Section {
-            ForEach($draft.attachments) { $attachment in
-                HStack {
-                    Image(systemName: attachment.kind == .pdf ? "doc.richtext" : "photo").foregroundStyle(.secondary)
-                    TextField("Label", text: $attachment.label)
-                    if attachment.kind == .pdf {
-                        Text("\(attachment.pageCount) pages").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .onDelete { draft.attachments.remove(atOffsets: $0) }
-            .onMove { draft.attachments.move(fromOffsets: $0, toOffset: $1) }
+            pageRows(of: draft.versions[0].id)
+            addMenu(to: draft.versions[0].id, title: "Add Scan or File", identifier: "addScanOrFile")
+            scanStatus
+        } header: {
+            Text("Scans & files")
+        } footer: {
+            sourcesFooter
+        }
+    }
 
-            Menu {
-                if DocumentScannerView.isSupported {
-                    Button { showingScanner = true } label: { Label("Scan with Camera", systemImage: "doc.viewfinder") }
-                }
-                Button { showingPhotos = true } label: { Label("Choose from Photos", systemImage: "photo.on.rectangle") }
-                Button { showingImporter = true } label: { Label("Import from Files", systemImage: "folder") }
-            } label: {
-                HStack {
-                    Label("Add Scan or File", systemImage: "plus.viewfinder")
-                    if importingPhotos {
-                        Spacer()
-                        ProgressView()
-                    }
+    /// The pages of one of several versions, under its name. Pages stay in their version: they can be
+    /// relabelled, reordered and removed, and more can be added to it.
+    private func versionPagesSection(_ version: DraftVersion) -> some View {
+        Section {
+            pageRows(of: version.id)
+            addMenu(to: version.id, title: "Add Pages", identifier: "addPages.\(draft.versions.firstIndex(of: version) ?? 0)")
+        } header: {
+            Text(version.title)
+        } footer: {
+            if !version.kind.readsForSuggestions {
+                Text("Pages of a translation or attestation aren't read: the details stay as they are.")
+            }
+        }
+    }
+
+    /// With several versions, the scan status and suggestions below all of them.
+    @ViewBuilder private var scanStatusSection: some View {
+        if autofillStatus != nil || hasNewAttachments {
+            Section { scanStatus } footer: { sourcesFooter }
+        }
+    }
+
+    private func pageRows(of versionID: UUID) -> some View {
+        // By id, not index: a row being deleted must not read past the end of the list.
+        ForEach(draft.pageIndices(of: versionID).map { draft.attachments[$0] }) { page in
+            HStack {
+                Image(systemName: page.kind == .pdf ? "doc.richtext" : "photo").foregroundStyle(.secondary)
+                TextField("Label", text: Binding(
+                    get: { draft.attachments.first { $0.id == page.id }?.label ?? "" },
+                    set: { label in
+                        if let i = draft.attachments.firstIndex(where: { $0.id == page.id }) { draft.attachments[i].label = label }
+                    }))
+                if page.kind == .pdf {
+                    Text("\(page.pageCount) pages").font(.caption).foregroundStyle(.secondary)
                 }
             }
-            .disabled(importingPhotos)
-            .accessibilityIdentifier("addScanOrFile")
+        }
+        .onDelete { draft.removePages(of: versionID, atOffsets: $0) }
+        .onMove { draft.movePages(of: versionID, fromOffsets: $0, toOffset: $1) }
+    }
+
+    private func addMenu(to versionID: UUID, title: LocalizedStringKey, identifier: String) -> some View {
+        Menu {
+            if DocumentScannerView.isSupported {
+                Button { addingTo = versionID; showingScanner = true } label: { Label("Scan with Camera", systemImage: "doc.viewfinder") }
+            }
+            Button { addingTo = versionID; showingPhotos = true } label: { Label("Choose from Photos", systemImage: "photo.on.rectangle") }
+            Button { addingTo = versionID; showingImporter = true } label: { Label("Import from Files", systemImage: "folder") }
+        } label: {
+            HStack {
+                Label(title, systemImage: "plus.viewfinder")
+                if importingPhotos && addingTo == versionID {
+                    Spacer()
+                    ProgressView()
+                }
+            }
+        }
+        .disabled(importingPhotos)
+        .accessibilityIdentifier(identifier)
+    }
+
+    @ViewBuilder private var sourcesFooter: some View {
+        if !DocumentScannerView.isSupported {
+            Text("Camera scanning isn't available on this device. You can import images or PDFs, or type the details.")
+        } else {
+            Text("Files are encrypted on this device.")
+        }
+    }
+
+    @ViewBuilder private var scanStatus: some View {
             if let autofillStatus {
                 autofillStatus.label
                     .font(.footnote)
@@ -355,20 +414,6 @@ struct DocumentEditorView: View {
                 }
                 .disabled(recognizing)
             }
-        } header: {
-            Text("Scans & files")
-        } footer: {
-            if !DocumentScannerView.isSupported {
-                Text("Camera scanning isn't available on this device. You can import images or PDFs, or type the details.")
-            } else {
-                Text("Files are encrypted on this device.")
-            }
-        }
-    }
-
-    private func addAttachment(_ data: Data, kind: AttachmentKind, pageCount: Int) {
-        draft.attachments.append(
-            DraftAttachment(kind: kind, label: draft.nextAttachmentLabel(for: kind), pageCount: pageCount, newData: data))
     }
 
     private func loadPhotos(_ items: [PhotosPickerItem]) {
@@ -398,12 +443,16 @@ struct DocumentEditorView: View {
     }
 
     private func add(_ imports: [ReviewedImport]) {
-        for item in imports {
-            var attachment = item.attachment
-            attachment.label = draft.nextAttachmentLabel(for: item.kind)
-            draft.attachments.append(attachment)
-        }
-        if !imports.isEmpty { autofill() }
+        add(imports.map(\.attachment))
+    }
+
+    /// Adds pages to the version chosen in its menu. They are read for suggestions only when that version's kind
+    /// carries the document's own text (see `VersionKind.readsForSuggestions`).
+    private func add(_ pages: [DraftAttachment]) {
+        guard !pages.isEmpty else { return }
+        let versionID = addingTo.flatMap { id in draft.versions.first { $0.id == id }?.id } ?? draft.versions[0].id
+        draft.addPages(pages, to: versionID)
+        if draft.versions.first(where: { $0.id == versionID })?.kind.readsForSuggestions == true { autofill() }
     }
 
     /// Review sheet: every suggestion, including ones that differ from what the user entered.
@@ -431,7 +480,7 @@ struct DocumentEditorView: View {
     private func runRecognition(_ completion: @escaping (SuggestionResult) -> Void) {
         recognition?.cancel()
         recognizing = true
-        let attachments = draft.attachments.filter { $0.newData != nil }
+        let attachments = draft.readableNewAttachments
         let ids = Set(attachments.map(\.id))
         let type = draft.type
         let cached = draft.recognizedTexts
@@ -443,7 +492,7 @@ struct DocumentEditorView: View {
             let result = OCRService.suggestions(
                 texts: attachments.map { texts[$0.id] ?? "" }, for: type, today: today)
             recognizing = false
-            guard Set(draft.attachments.filter { $0.newData != nil }.map(\.id)) == ids else { return }
+            guard Set(draft.readableNewAttachments.map(\.id)) == ids else { return }
             completion(result)
         }
     }
