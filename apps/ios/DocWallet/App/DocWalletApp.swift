@@ -5,6 +5,7 @@ import SwiftUI
 struct DocWalletApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var bootstrap = AppBootstrap.start()
+    @AppStorage(AppAppearance.key) private var appearance = AppAppearance.system
 
     init() {
         _ = AppLanguage.atLaunch
@@ -12,15 +13,18 @@ struct DocWalletApp: App {
 
     var body: some Scene {
         WindowGroup {
-            switch bootstrap {
-            case .ready(let container, let store):
-                RootView()
-                    .environment(store)
-                    .environment(store.privacy)
-                    .modelContainer(container)
-            case .failed(let message):
-                StartupErrorView(message: message)
+            Group {
+                switch bootstrap {
+                case .ready(let container, let store):
+                    RootView()
+                        .environment(store)
+                        .environment(store.privacy)
+                        .modelContainer(container)
+                case .failed(let message):
+                    StartupErrorView(message: message)
+                }
             }
+            .background(AppearanceApplier(appearance: appearance))
         }
     }
 }
@@ -49,8 +53,9 @@ enum AppBootstrap {
                     ProcessInfo.processInfo.environment["DOCWALLET_DATA_SUFFIX"] != nil
                 {
                     try? FileManager.default.removeItem(at: location.root)
-                    // One-time tips show again in a reset test run.
-                    UserDefaults.standard.removeObject(forKey: AppSettings.protectionTipDismissedKey)
+                    // One-time tips show again, and settings a test changed go back to their defaults.
+                    AppSettings.resetTips()
+                    for key in [AppAppearance.key, AutoLock.key] { UserDefaults.standard.removeObject(forKey: key) }
                 }
             #endif
             try location.prepare()

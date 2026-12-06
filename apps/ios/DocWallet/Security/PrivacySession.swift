@@ -5,14 +5,20 @@ import Observation
 /// App unlock and on-screen reveal state.
 ///
 /// The app is unlocked with one authentication when it opens; while unlocked, protected values are shown and
-/// copied without asking again. Leaving the app for `relockAfter` or longer locks it. Revealed plaintext is
-/// always dropped when the app goes to the background and decrypted again on return.
+/// copied without asking again. Leaving the app for the auto-lock delay chosen in Settings (`AutoLock`) or longer
+/// locks it; with "Immediately" it locks as soon as it goes to the background. Revealed plaintext is always
+/// dropped when the app goes to the background and decrypted again on return.
 @MainActor
 @Observable
 final class PrivacySession {
     nonisolated static let revealDuration: Duration = .seconds(30)
-    /// How long the app may stay in the background before it asks to be unlocked again.
-    nonisolated static let relockAfter: TimeInterval = 180
+    /// How long the app may stay in the background before it asks to be unlocked again. Read on every trip
+    /// to the background, so a new choice in Settings applies at once.
+    @ObservationIgnored let relockAfter: () -> TimeInterval
+
+    init(relockAfter: @escaping () -> TimeInterval = { AutoLock.current().seconds }) {
+        self.relockAfter = relockAfter
+    }
 
     /// Unlocked by authenticating once (`WalletStore.unlock`). Starts locked on every launch.
     private(set) var isUnlocked = false
@@ -62,12 +68,26 @@ final class PrivacySession {
 
     func didEnterBackground(at now: Date = .now) {
         if backgroundedAt == nil { backgroundedAt = now }
-        lock()
+        if Self.shouldRelock(awayFor: 0, relockAfter: relockAfter()) {
+            relock()  // "Immediately": locked before the app is even out of sight
+        } else {
+            lock()
+        }
     }
 
     func didBecomeActive(at now: Date = .now) {
         defer { backgroundedAt = nil }
-        if let backgroundedAt, now.timeIntervalSince(backgroundedAt) >= Self.relockAfter { relock() }
+        if let backgroundedAt,
+            Self.shouldRelock(awayFor: now.timeIntervalSince(backgroundedAt), relockAfter: relockAfter())
+        {
+            relock()
+        }
+    }
+
+    /// The relock decision: time away has reached the delay. A delay of 0 ("Immediately") relocks on any trip to
+    /// the background. A clock that went backwards counts as no time away, except with "Immediately".
+    nonisolated static func shouldRelock(awayFor elapsed: TimeInterval, relockAfter delay: TimeInterval) -> Bool {
+        delay <= 0 || elapsed >= delay
     }
 
     func relock() {

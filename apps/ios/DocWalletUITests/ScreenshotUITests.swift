@@ -78,6 +78,24 @@ final class ScreenshotUITests: XCTestCase {
         save("6-wallet-large-text", dir)
     }
 
+    /// The Settings screen, top to bottom.
+    func testCaptureSettings() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let dir = env["SCREENSHOT_DIR"] else { throw XCTSkip("set TEST_RUNNER_SCREENSHOT_DIR to capture") }
+        let app = launch(env["SCREENSHOT_LANG"] ?? "en-GB")
+        let settings = app.buttons["settingsButton"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 15))
+        settings.tap()
+        XCTAssertTrue(app.buttons["languagePicker"].waitForExistence(timeout: 5))
+        sleep(1)
+        save("settings-1", dir)
+        for page in 2...5 {
+            app.swipeUp()
+            sleep(1)
+            save("settings-\(page)", dir)
+        }
+    }
+
     private func save(_ name: String, _ dir: String) {
         let png = XCUIScreen.main.screenshot().pngRepresentation
         let url = URL(fileURLWithPath: dir).appendingPathComponent("\(name).png")

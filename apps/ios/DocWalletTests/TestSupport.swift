@@ -68,7 +68,7 @@ final class TestWallet {
         store = WalletStore(
             context: container.mainContext,
             vault: Vault(keyStore: keyStore, markerURL: location.vaultMarker),
-            attachmentsDirectory: location.attachments, authenticator: auth, privacy: PrivacySession(),
+            attachmentsDirectory: location.attachments, authenticator: auth, privacy: PrivacySession(relockAfter: { AutoLock.defaultChoice.seconds }),
             reminders: reminders)
     }
 

@@ -129,9 +129,104 @@ final class PrivacySessionTests: XCTestCase {
         XCTAssertFalse(PrivacyShield.shouldCover(phase: .active, isAuthenticating: false))
     }
 
+    func testRelockDecisionForEachAutoLockChoice() {
+        for choice in AutoLock.allCases where choice != .immediately {
+            XCTAssertFalse(PrivacySession.shouldRelock(awayFor: 0, relockAfter: choice.seconds), "\(choice)")
+            XCTAssertFalse(PrivacySession.shouldRelock(awayFor: choice.seconds - 1, relockAfter: choice.seconds), "\(choice)")
+            XCTAssertTrue(PrivacySession.shouldRelock(awayFor: choice.seconds, relockAfter: choice.seconds), "\(choice)")
+            XCTAssertTrue(PrivacySession.shouldRelock(awayFor: choice.seconds + 3600, relockAfter: choice.seconds), "\(choice)")
+            XCTAssertFalse(PrivacySession.shouldRelock(awayFor: -60, relockAfter: choice.seconds), "a clock set back isn't time away")
+        }
+        XCTAssertTrue(PrivacySession.shouldRelock(awayFor: 0, relockAfter: AutoLock.immediately.seconds))
+        XCTAssertTrue(PrivacySession.shouldRelock(awayFor: -60, relockAfter: AutoLock.immediately.seconds))
+    }
+
+    func testAutoLockChoicesAndStoredValue() throws {
+        XCTAssertEqual(AutoLock.allCases.map(\.seconds), [0, 60, 300, 900])
+        XCTAssertEqual(AutoLock.defaultChoice, .fiveMinutes)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "AutoLockTests"))
+        defaults.removePersistentDomain(forName: "AutoLockTests")
+        defer { defaults.removePersistentDomain(forName: "AutoLockTests") }
+        XCTAssertEqual(AutoLock.current(in: defaults), .fiveMinutes, "nothing stored: five minutes")
+        defaults.set(0, forKey: AutoLock.key)
+        XCTAssertEqual(AutoLock.current(in: defaults), .immediately)
+        defaults.set(900, forKey: AutoLock.key)
+        XCTAssertEqual(AutoLock.current(in: defaults), .fifteenMinutes)
+        defaults.set(123, forKey: AutoLock.key)
+        XCTAssertEqual(AutoLock.current(in: defaults), .fiveMinutes, "an unknown value falls back to the default")
+    }
+
+    @MainActor
+    func testImmediateAutoLockLocksOnEnteringBackground() {
+        var delay = AutoLock.immediately.seconds
+        let session = PrivacySession(relockAfter: { delay })
+        session.didUnlock()
+        let id = UUID()
+        session.show("secret", for: id)
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        session.didEnterBackground(at: start)
+        XCTAssertFalse(session.isUnlocked, "locked before the app is out of sight")
+        XCTAssertNil(session.revealed[id])
+        session.didBecomeActive(at: start)
+        XCTAssertFalse(session.isUnlocked, "an instant return still needs an unlock")
+
+        // A new choice applies on the next trip, without restarting the session.
+        session.didUnlock()
+        delay = AutoLock.oneMinute.seconds
+        session.didEnterBackground(at: start)
+        XCTAssertTrue(session.isUnlocked)
+        session.didBecomeActive(at: start.addingTimeInterval(59))
+        XCTAssertTrue(session.isUnlocked)
+        session.didEnterBackground(at: start)
+        delay = AutoLock.immediately.seconds  // changed while away (e.g. from another iPad window)
+        session.didBecomeActive(at: start.addingTimeInterval(1))
+        XCTAssertFalse(session.isUnlocked)
+    }
+
+    @MainActor
+    func testFifteenMinuteAutoLock() {
+        let session = PrivacySession(relockAfter: { AutoLock.fifteenMinutes.seconds })
+        session.didUnlock()
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        session.didEnterBackground(at: start)
+        session.didBecomeActive(at: start.addingTimeInterval(14 * 60))
+        XCTAssertTrue(session.isUnlocked)
+        session.didEnterBackground(at: start)
+        session.didBecomeActive(at: start.addingTimeInterval(15 * 60))
+        XCTAssertFalse(session.isUnlocked)
+    }
+
+    func testResetTipsClearsEveryOneTimeTip() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "TipTests"))
+        defer { defaults.removePersistentDomain(forName: "TipTests") }
+        XCTAssertTrue(AppSettings.oneTimeTipKeys.contains(AppSettings.protectionTipDismissedKey))
+        AppSettings.oneTimeTipKeys.forEach { defaults.set(true, forKey: $0) }
+        defaults.set(42, forKey: AppSettings.clipboardSecondsKey)
+        AppSettings.resetTips(in: defaults)
+        for key in AppSettings.oneTimeTipKeys { XCTAssertNil(defaults.object(forKey: key)) }
+        XCTAssertEqual(defaults.integer(forKey: AppSettings.clipboardSecondsKey), 42, "other settings are kept")
+    }
+
+    func testFeedbackMailHasOnlyVersionsAndTheContactAddress() throws {
+        let url = AppLinks.feedbackMail(appVersion: "1.0 (10)", systemVersion: "27.0")
+        let components = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(components.scheme, "mailto")
+        XCTAssertEqual(components.path, "jinyang.wang27@outlook.com")
+        let items = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        XCTAssertEqual(Set(items.keys), ["subject", "body"])
+        XCTAssertEqual(items["subject"], "DocWallet feedback")
+        XCTAssertTrue(items["body"]?.contains("DocWallet 1.0 (10) · iOS 27.0") == true)
+    }
+
+    func testWebsiteLinks() {
+        XCTAssertEqual(AppLinks.page("privacy.html", chinese: false).absoluteString, "https://jinyangwang27.github.io/docwallet/privacy.html")
+        XCTAssertEqual(AppLinks.page("support.html", chinese: true).absoluteString, "https://jinyangwang27.github.io/docwallet/zh/support.html")
+    }
+
     @MainActor
     func testUnlockSessionRelocksOnlyAfterTimeAway() {
-        let session = PrivacySession()
+        let session = PrivacySession(relockAfter: { AutoLock.defaultChoice.seconds })
+        let relockAfter = AutoLock.defaultChoice.seconds
         XCTAssertFalse(session.isUnlocked, "every launch starts locked")
         session.hidesValues = true
         session.didUnlock()
@@ -143,11 +238,11 @@ final class PrivacySessionTests: XCTestCase {
         session.show("secret", for: id)
         session.didEnterBackground(at: start)
         XCTAssertNil(session.revealed[id], "plaintext is dropped in the background")
-        session.didBecomeActive(at: start.addingTimeInterval(PrivacySession.relockAfter - 1))
+        session.didBecomeActive(at: start.addingTimeInterval(relockAfter - 1))
         XCTAssertTrue(session.isUnlocked, "a quick trip away keeps the session")
 
         session.didEnterBackground(at: start)
-        session.didBecomeActive(at: start.addingTimeInterval(PrivacySession.relockAfter))
+        session.didBecomeActive(at: start.addingTimeInterval(relockAfter))
         XCTAssertFalse(session.isUnlocked)
         XCTAssertTrue(session.hasUnlocked, "screens and drafts stay alive under the lock after a relock")
         session.unlockRequested = true

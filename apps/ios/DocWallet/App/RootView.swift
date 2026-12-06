@@ -96,6 +96,7 @@ final class LockShield {
         else { return }
         let window = UIWindow(windowScene: scene)
         window.windowLevel = .alert
+        window.overrideUserInterfaceStyle = AppAppearance.current().interfaceStyle
         let host = UIHostingController(rootView: LockView().environment(store).environment(privacy))
         host.view.accessibilityViewIsModal = true
         window.rootViewController = host
@@ -204,6 +205,7 @@ final class PrivacyShield {
         else { return }
         let window = UIWindow(windowScene: scene)
         window.windowLevel = .alert + 1
+        window.overrideUserInterfaceStyle = AppAppearance.current().interfaceStyle
         window.rootViewController = UIHostingController(rootView: PrivacyCover())
         window.isHidden = false
         self.window = window

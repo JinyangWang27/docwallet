@@ -98,8 +98,9 @@ After you change UI strings:
 
 ### Security invariants (see `apps/ios/docs/SECURITY.md`)
 
-- The app unlocks once per session (`WalletStore.unlock`, a fresh `LAContext`) and relocks after
-  `PrivacySession.relockAfter` in the background. While unlocked, reveal/copy/attachment/edit don't prompt;
+- The app unlocks once per session (`WalletStore.unlock`, a fresh `LAContext`) and relocks after the auto-lock
+  delay chosen in Settings (`AutoLock`: Immediately, 1, 5 or 15 minutes; default 5) in the background;
+  "Immediately" locks on entering the background. `PrivacySession.shouldRelock` is the decision. While unlocked, reveal/copy/attachment/edit don't prompt;
   backup export always creates a **fresh** `LAContext`. The passcode fallback appears only as an explicit
   "Use Passcode" choice when biometrics are unavailable or locked out.
 - Never log values (no `print` or `os_log` of field data), and never put values in error messages.

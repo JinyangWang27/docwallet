@@ -81,12 +81,12 @@
         }
       }
     },
-    "%@ unlocks DocWallet when you open it. After that, protected details are shown until you hide them with the eye. DocWallet locks again after you've been away for %lld minutes.": {
+    "%@ unlocks DocWallet when you open it. After that, protected details are shown until you hide them with the eye.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "打开卡包时使用%1$@解锁。解锁后，受保护的信息会直接显示，可点按眼睛图标隐藏。离开卡包 %2$lld 分钟后会重新锁定。"
+            "value": "打开卡包时使用%@解锁。解锁后，受保护的信息会直接显示，可点按眼睛图标隐藏。"
           }
         }
       }
@@ -470,6 +470,36 @@
         }
       }
     },
+    "After 1 minute": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 分钟后"
+          }
+        }
+      }
+    },
+    "After 15 minutes": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "15 分钟后"
+          }
+        }
+      }
+    },
+    "After 5 minutes": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "5 分钟后"
+          }
+        }
+      }
+    },
     "All people, documents and attachments will be permanently deleted from this device.": {
       "localizations": {
         "zh-Hans": {
@@ -496,6 +526,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "任意状态"
+          }
+        }
+      }
+    },
+    "Appearance": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "外观"
           }
         }
       }
@@ -566,6 +606,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "已取消验证。"
+          }
+        }
+      }
+    },
+    "Auto-Lock": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动锁定"
           }
         }
       }
@@ -1222,6 +1272,16 @@
         }
       }
     },
+    "Dark": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "深色"
+          }
+        }
+      }
+    },
     "Date of birth": {
       "extractionState": "manual",
       "localizations": {
@@ -1466,6 +1526,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "卡包的数据不包含在 iCloud 或设备备份中。请定期导出加密备份并妥善保管密码，没有密码将无法打开备份。"
+          }
+        }
+      }
+    },
+    "DocWallet locks as soon as you leave it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离开卡包后立即锁定。"
+          }
+        }
+      }
+    },
+    "DocWallet locks when you've been away for this long. Protected details are hidden whenever you leave, even before it locks.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离开卡包达到这段时间后锁定。每次离开时，即使尚未锁定，受保护的信息也会隐藏。"
           }
         }
       }
@@ -2089,6 +2169,26 @@
         }
       }
     },
+    "Help & About": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "帮助与关于"
+          }
+        }
+      }
+    },
+    "Help & Feedback": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "帮助与反馈"
+          }
+        }
+      }
+    },
     "Hidden": {
       "localizations": {
         "zh-Hans": {
@@ -2169,6 +2269,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "如果%@不可用或已锁定，你可以选择改用设备密码。"
+          }
+        }
+      }
+    },
+    "Immediately": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "立即"
           }
         }
       }
@@ -2361,6 +2471,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "驾照号码"
+          }
+        }
+      }
+    },
+    "Light": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浅色"
           }
         }
       }
@@ -2576,6 +2696,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "还没有证件"
+          }
+        }
+      }
+    },
+    "No Mail App": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有邮件应用"
           }
         }
       }
@@ -3074,6 +3204,16 @@
         }
       }
     },
+    "Please don't include document numbers or other personal details.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请不要附上证件号码或其他个人信息。"
+          }
+        }
+      }
+    },
     "Policy number": {
       "extractionState": "manual",
       "localizations": {
@@ -3097,6 +3237,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在准备页面…"
+          }
+        }
+      }
+    },
+    "Privacy Policy": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐私政策"
           }
         }
       }
@@ -3147,6 +3297,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "受保护的信息在本设备上加密保存，在卡包解锁前不会显示。默认设置适合大多数人。"
+          }
+        }
+      }
+    },
+    "Rate DocWallet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为卡包评分"
           }
         }
       }
@@ -3532,6 +3692,16 @@
         }
       }
     },
+    "Share DocWallet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分享卡包"
+          }
+        }
+      }
+    },
     "Show Full Screen": {
       "localizations": {
         "zh-Hans": {
@@ -3548,6 +3718,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "显示受保护的信息"
+          }
+        }
+      }
+    },
+    "Show Tips Again": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新显示提示"
           }
         }
       }
@@ -3675,6 +3855,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "识别出的信息"
+          }
+        }
+      }
+    },
+    "Support Website": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持网站"
           }
         }
       }
@@ -3920,6 +4110,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "你的证件目前只保存在这部手机上。"
+          }
+        }
+      }
+    },
+    "Tips Will Show Again": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提示将重新显示"
+          }
+        }
+      }
+    },
+    "Tips you've dismissed appear again where they first showed.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已关闭的提示会在原来的位置再次出现。"
           }
         }
       }
@@ -4268,6 +4478,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "整页"
+          }
+        }
+      }
+    },
+    "Write to %@ from any email app.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请用任意邮件应用写信至 %@。"
           }
         }
       }

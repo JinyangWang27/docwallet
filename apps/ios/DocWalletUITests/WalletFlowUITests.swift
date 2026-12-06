@@ -191,6 +191,111 @@ final class WalletFlowUITests: XCTestCase {
         return app
     }
 
+    /// Opens Settings from the home screen and scrolls until `element` can be tapped.
+    private func openSettings(_ app: XCUIApplication, showing element: XCUIElement) {
+        app.buttons["settingsButton"].tap()
+        XCTAssertTrue(app.buttons["languagePicker"].waitForExistence(timeout: 5))
+        for _ in 0..<12 where !element.isHittable { app.swipeUp() }
+        XCTAssertTrue(element.isHittable)
+    }
+
+    /// The appearance is remembered across launches; `-resetTestData` puts it back to System.
+    func testAppearanceSetting() {
+        var app = launch(reset: true)
+        onboard(app)
+        let picker = app.buttons["appearancePicker"]
+        openSettings(app, showing: picker)
+        XCTAssertTrue(picker.label.contains("System"), picker.label)
+        // Both directions, so the check holds whatever the simulator's own appearance is. The sampled point is
+        // the margin beside the form, in the sheet.
+        picker.tap()
+        app.buttons["Light"].tap()
+        XCTAssertTrue(picker.waitForLabel(containing: "Light", timeout: 5))
+        sleep(1)
+        XCTAssertGreaterThan(brightness(of: app, atX: 0.02, y: 0.6), 0.8, "the settings sheet is light")
+        picker.tap()
+        app.buttons["Dark"].tap()
+        XCTAssertTrue(picker.waitForLabel(containing: "Dark", timeout: 5))
+        sleep(1)
+        XCTAssertLessThan(brightness(of: app, atX: 0.02, y: 0.6), 0.2, "the settings sheet is dark")
+        snapshot(app, "settings-dark")
+
+        // Relaunched, the wallet is locked (Face ID can't be passed here). The lock screen is its own window, so
+        // its dark background shows both that the choice was remembered and that it reaches every window.
+        app.terminate()
+        app = launch(reset: false)
+        XCTAssertTrue(app.buttons["unlock"].waitForExistence(timeout: 10), "a wallet with a person starts locked")
+        sleep(1)
+        XCTAssertLessThan(brightness(of: app, atX: 0.5, y: 0.85), 0.2, "the lock screen is dark")
+        app.terminate()
+
+        app = launch(reset: true)
+        onboard(app)
+        openSettings(app, showing: app.buttons["appearancePicker"])
+        XCTAssertTrue(app.buttons["appearancePicker"].label.contains("System"), "reset puts the appearance back")
+    }
+
+    /// "Immediately" locks on a trip to the home screen; the default (five minutes) doesn't.
+    func testAutoLockSetting() {
+        let app = launch(reset: true)
+        onboard(app)
+        let picker = app.buttons["autoLockPicker"]
+        openSettings(app, showing: picker)
+        XCTAssertTrue(picker.label.contains("After 5 minutes"), picker.label)
+        app.buttons["Done"].tap()
+
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.buttons["addDocument"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["unlock"].exists, "a quick trip away keeps the session")
+
+        openSettings(app, showing: picker)
+        picker.tap()
+        app.buttons["Immediately"].tap()
+        XCTAssertTrue(picker.waitForLabel(containing: "Immediately", timeout: 5))
+        XCTAssertTrue(app.staticTexts["DocWallet locks as soon as you leave it."].exists)
+        app.buttons["Done"].tap()
+
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.buttons["unlock"].waitForExistence(timeout: 10), "locked as soon as it left")
+    }
+
+    /// Show Tips Again brings back the protection tip after it was dismissed. Mail, Safari and the App Store
+    /// can't be checked here beyond the rows being there.
+    func testResetTipsAndHelpRows() {
+        let app = XCUIApplication()
+        app.launchEnvironment["DOCWALLET_DATA_SUFFIX"] = "UITests"
+        app.launchArguments += ["-resetTestData", "-seedScreenshotData", "-AppleLanguages", "(en)", "-AppleLocale", "en_GB"]
+        app.launch()
+        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Passport' AND label CONTAINS 'Emma'")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 15))
+        card.tap()
+        let tip = app.buttons["dismissProtectionTip"]
+        XCTAssertTrue(tip.waitForExistence(timeout: 5))
+        tip.tap()
+        XCTAssertFalse(tip.waitForExistence(timeout: 2))
+        app.navigationBars.buttons.firstMatch.tap()  // back to the wallet
+
+        let reset = app.buttons["resetTips"]
+        openSettings(app, showing: reset)
+        for row in ["helpFeedback", "supportWebsite", "privacyPolicy"] {
+            XCTAssertTrue(app.descendants(matching: .any)[row].exists, row)  // links aren't buttons
+        }
+        XCTAssertTrue(app.buttons["helpFeedback"].label.contains("jinyang.wang27@outlook.com"))
+        XCTAssertFalse(app.descendants(matching: .any)["rateApp"].exists, "hidden until DocWallet is on the App Store")
+        XCTAssertFalse(app.descendants(matching: .any)["shareApp"].exists, "hidden until DocWallet is on the App Store")
+        snapshot(app, "settings-help")
+        reset.tap()
+        XCTAssertTrue(app.alerts["Tips Will Show Again"].waitForExistence(timeout: 5))
+        app.alerts.buttons["OK"].tap()
+        app.buttons["Done"].tap()
+
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.tap()
+        XCTAssertTrue(tip.waitForExistence(timeout: 5), "the tip shows again")
+    }
+
     /// Scan-first add flow with a made-up passport page in place of the Photos picker (see
     /// `ImportLoader.sample`): the type is worked out and the editor opens filled in; the type can be changed.
     func testImportDetectsTypeAndFillsEditor() {
@@ -453,6 +558,19 @@ final class WalletFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["addDocument"].firstMatch.waitForExistence(timeout: 5))
     }
 
+    /// Brightness (0 black … 1 white) of one point of the screen, given as fractions of its size.
+    private func brightness(of app: XCUIApplication, atX x: CGFloat, y: CGFloat) -> CGFloat {
+        guard let image = app.screenshot().image.cgImage else { return -1 }
+        let point = CGRect(x: Int(CGFloat(image.width) * x), y: Int(CGFloat(image.height) * y), width: 1, height: 1)
+        guard let pixel = image.cropping(to: point) else { return -1 }
+        var rgba = [UInt8](repeating: 0, count: 4)
+        let context = CGContext(
+            data: &rgba, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        context?.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return (CGFloat(rgba[0]) + CGFloat(rgba[1]) + CGFloat(rgba[2])) / (3 * 255)
+    }
+
     private func snapshot(_ app: XCUIApplication, _ name: String) {
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = name
@@ -462,6 +580,11 @@ final class WalletFlowUITests: XCTestCase {
 }
 
 extension XCUIElement {
+    func waitForLabel(containing text: String, timeout: TimeInterval) -> Bool {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", text), object: self)
+        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
+    }
+
     func waitForEnabled(timeout: TimeInterval) -> Bool {
         let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: self)
         return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
