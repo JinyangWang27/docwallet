@@ -244,7 +244,7 @@ struct AddDocumentView: View {
                 attachment.label = draft.nextAttachmentLabel(for: attachment.kind)
                 draft.attachments.append(attachment)
             }
-            draft.recognizedTexts = pending.texts
+            draft.remember(pending.texts)
             let result = OCRService.suggestions(texts: pending.orderedTexts, for: type, today: ISODay.today)
             if result.differentCards {
                 suggestions = result

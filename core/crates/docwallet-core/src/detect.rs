@@ -163,18 +163,23 @@ pub fn detect_document_type(ocr_text: &str, today: Date) -> Option<TypeDetection
             confident: true,
         })
     };
-    if find_cn_resident_id(ocr_text, today).is_some() {
-        return confident(DocumentType::NationalId);
-    }
-    if let Some((_, true)) = find_emirates_id(ocr_text) {
-        return confident(DocumentType::NationalId);
-    }
     let folded: Vec<String> = ocr_text.lines().map(fold_label_text).collect();
     let mentions = |words: &[&str]| {
         folded
             .iter()
             .any(|line| words.iter().any(|w| label_positions(line, w).next().is_some()))
     };
+    if find_cn_resident_id(ocr_text, today).is_some() {
+        // A Chinese driving licence's number is the holder's resident ID number, so the printed title decides.
+        return confident(if mentions(keywords(DocumentType::DrivingLicence)) {
+            DocumentType::DrivingLicence
+        } else {
+            DocumentType::NationalId
+        });
+    }
+    if let Some((_, true)) = find_emirates_id(ocr_text) {
+        return confident(DocumentType::NationalId);
+    }
     // Printed words come before a card number: insurance cards and licences carry long numbers too, and an
     // insurance number can pass Luhn by chance.
     if let Some((document_type, _)) = KEYWORDS.iter().find(|(_, words)| mentions(words)) {
@@ -193,6 +198,14 @@ pub fn detect_document_type(ocr_text: &str, today: Date) -> Option<TypeDetection
         return confident(DocumentType::BankCard);
     }
     None
+}
+
+/// The printed words for `document_type` from `KEYWORDS`.
+fn keywords(document_type: DocumentType) -> &'static [&'static str] {
+    KEYWORDS
+        .iter()
+        .find(|(t, _)| *t == document_type)
+        .map_or(&[], |(_, words)| words)
 }
 
 /// Type for an MRZ document code ("P<", "PD", "V<", "ID", "IR", "AR"…).
@@ -310,6 +323,23 @@ mod tests {
     fn chinese_resident_id() {
         let text = "姓名 张三\n公民身份号码 11010519491231002X";
         assert_eq!(detect(text), Some((DocumentType::NationalId, true)));
+    }
+
+    #[test]
+    fn chinese_driving_licence_with_resident_id() {
+        // The licence number (证号) is the holder's resident ID number.
+        let text = "中华人民共和国机动车驾驶证\n证号 11010519491231002X\n姓名 张三";
+        assert_eq!(detect(text), Some((DocumentType::DrivingLicence, true)));
+        // The specimen with its placeholder replaced by a real-looking number. It also prints
+        // "居民身份证号码" as the number's caption, which must not make it an identity card.
+        let specimen = include_str!("../tests/fixtures/specimens/cn-driving.txt").replace(
+            "证号 中华人民共和国居民身份证号码（或有效外籍证件号码）",
+            "证号 11010519491231002X",
+        );
+        assert_eq!(detect(&specimen), Some((DocumentType::DrivingLicence, true)));
+        let with_caption = include_str!("../tests/fixtures/specimens/cn-driving.txt")
+            .replace("（或有效外籍证件号码）", " 11010519491231002X");
+        assert_eq!(detect(&with_caption), Some((DocumentType::DrivingLicence, true)));
     }
 
     #[test]

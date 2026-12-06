@@ -47,8 +47,14 @@ final class DocumentDraft: Identifiable {
     /// Set when a scanned name matched no holder. Saving (while `holderID` is nil) then adds a person named after
     /// the current name fields, so corrections to a misread name carry over.
     var proposesNewHolder = false
-    /// The holder chosen before a scanned name proposed a new person, restored if a type change drops that name.
-    private var holderBeforeProposal: UUID?
+    /// The holder chosen before a scanned name picked a person (or proposed a new one), restored if a type
+    /// change drops that name while the scan's pick still stands.
+    private var holderBeforeScan: UUID?
+    /// The holder a scanned name picked (`nil` for a proposed new person), and whether one did.
+    private var holderFromScan: UUID?
+    private var scanPickedHolder = false
+    /// The holder is still the one a scanned name picked: the user hasn't chosen another since.
+    private var holderIsFromScan: Bool { scanPickedHolder && holderID == holderFromScan }
     var newHolderName: String? {
         proposesNewHolder && !scannedName.isEmpty ? scannedName.capitalized : nil
     }
@@ -122,11 +128,12 @@ final class DocumentDraft: Identifiable {
             }
             return field
         } + old.filter(\.isCustom)
-        // A proposed new person named by the scan has no name left once the new type lacks name fields (or
-        // until the scan is read again for it): go back to the holder chosen before the scan.
-        if proposesNewHolder && holderID == nil && newHolderName == nil {
+        // A person matched or proposed from the scanned name has no name left once the new type lacks name
+        // fields (or until the scan is read again for it): go back to the holder chosen before the scan.
+        if holderIsFromScan && scannedName.isEmpty {
             proposesNewHolder = false
-            holderID = holderBeforeProposal
+            holderID = holderBeforeScan
+            scanPickedHolder = false
         }
         let trimmed = title.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty || trimmed == oldName { title = newType.localizedName }
@@ -169,6 +176,15 @@ final class DocumentDraft: Identifiable {
             DraftField(
                 key: "custom", label: "", kind: .text, sensitivity: .sensitive, isProtected: true, isCustom: true,
                 value: ""))
+    }
+
+    /// Keeps recognised texts and lets go of the page images they were read from: with its text kept, an
+    /// attachment is never read again, and full-size pages would otherwise stay in memory with the draft.
+    func remember(_ texts: [UUID: String]) {
+        recognizedTexts.merge(texts) { _, new in new }
+        for i in attachments.indices where texts[attachments[i].id] != nil && attachments[i].ocrImages?.isEmpty == false {
+            attachments[i].ocrImages = []
+        }
     }
 
     /// Applies OCR suggestions the user accepted. Never overwrites a value the user typed differently
@@ -231,17 +247,24 @@ final class DocumentDraft: Identifiable {
         guard !scanned.isEmpty else { return }
         let matches = holders.filter { Self.names(of: $0).contains { Self.nameWords($0) == scanned } }
         if matches.count == 1 {
-            holderID = matches[0].id
+            pickHolderFromScan(matches[0].id)
             proposesNewHolder = false
         } else if matches.isEmpty {
             guard existingID == nil else { return }
-            if let holderID { holderBeforeProposal = holderID }
-            holderID = nil
+            pickHolderFromScan(nil)
             proposesNewHolder = true
         } else {
             // Several people match: keep an explicit choice, never add yet another person.
             proposesNewHolder = false
         }
+    }
+
+    /// Remembers the holder chosen before the first of a run of scan picks, so `retype` can go back to it.
+    private func pickHolderFromScan(_ id: UUID?) {
+        if !holderIsFromScan { holderBeforeScan = holderID }
+        holderID = id
+        holderFromScan = id
+        scanPickedHolder = true
     }
 
     /// Sorted, so word order doesn't matter but repeated words do ("Ali Ali" isn't "Ali").
