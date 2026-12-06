@@ -64,4 +64,6 @@ xcodebuild -create-xcframework \
 cp "$WORK/bindings/docwallet_core.swift" "$OUT/docwallet_core.swift"
 
 echo "==> done: $OUT"
-echo "    core $(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)$(git -C "$ROOT" diff --quiet 2>/dev/null || echo '-dirty')"
+# The last commit that touched this directory (the core lives in a monorepo, so HEAD may be an app commit).
+REV="$(git -C "$ROOT" log -1 --format=%h -- . 2>/dev/null || true)"
+echo "    core ${REV:-unknown}$(git -C "$ROOT" diff --quiet HEAD -- . 2>/dev/null || echo '-dirty')"

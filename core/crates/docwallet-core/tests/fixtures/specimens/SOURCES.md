@@ -2,7 +2,7 @@
 
 Each `.txt` file is the text the app passes to `suggest_fields` for one specimen image: Apple Vision's Latin
 pass, plus its Simplified Chinese pass when the Latin pass has no MRZ (see `OCRService.recognizeText` in
-docwallet-ios). The text was recognized on macOS from the images below. The images aren't in the repo.
+`apps/ios`). The text was recognized on macOS from the images below. The images aren't in the repo.
 
 All are specimens with made-up data, except where noted. On `cn-visa` the holder's name was replaced with
 `A. SPECIMEN`.

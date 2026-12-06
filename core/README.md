@@ -1,6 +1,6 @@
-# docwallet-core
+# DocWallet core
 
-Platform-independent document semantics for [DocWallet](https://github.com/JinyangWang27/docwallet-ios):
+Platform-independent document semantics for [DocWallet](../README.md):
 "Your boring important stuff organized."
 
 | Crate | Purpose |
@@ -50,12 +50,12 @@ This produces `DocWalletCoreFFI.xcframework` (static library; `ios-arm64` plus a
 `build/apple/`, which is git-ignored.
 
 During development the iOS app consumes these through a **local** Swift package. Run
-`docwallet-ios/scripts/build-core.sh`, which calls this script with
-`--out docwallet-ios/Packages/DocWalletCore/...`. Nothing has to be published.
+`apps/ios/scripts/build-core.sh`, which calls this script and copies the output into
+`apps/ios/Packages/DocWalletCore/`. Nothing has to be published.
 
 ### Versioned releases (future)
 
-1. Tag `vX.Y.Z` in this repo.
+1. Tag `core-vX.Y.Z` in this repo.
 2. Run `scripts/build-xcframework.sh`, then
    `cd build/apple && zip -ry DocWalletCoreFFI.xcframework.zip DocWalletCoreFFI.xcframework`.
 3. `swift package compute-checksum DocWalletCoreFFI.xcframework.zip`, then attach the zip to the
@@ -68,4 +68,4 @@ Generated binaries stay out of Git.
 
 ## Licence
 
-MIT
+MIT. See [LICENSE](LICENSE) (the same text as the repository's root [LICENSE](../LICENSE)).

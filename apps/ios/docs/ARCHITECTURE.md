@@ -3,14 +3,14 @@
 "Your boring important stuff organized." A local-first wallet for reference copies of
 passports, IDs, permits, licences, cards and certificates. Not an official digital identity.
 
-## Repositories
+## Monorepo parts
 
-| Repo | Owns |
+| Directory | Owns |
 |------|------|
-| `docwallet-core` (Rust) | Document types, templates, field sensitivity, normalization/validation, MRZ (TD1/TD2/TD3), IBAN, Luhn, expiry status, versioned serde DTOs. No I/O, no async, no platform code. `docwallet-ffi` crate = UniFFI adapter only. |
-| `docwallet-ios` (Swift) | SwiftUI UI, SwiftData persistence, CryptoKit/Keychain, LocalAuthentication, VisionKit scan, Vision OCR, Photos/Files import, secure clipboard, notifications, privacy cover, localization. |
+| `core/` (Rust) | Document types, templates, field sensitivity, normalization/validation, MRZ (TD1/TD2/TD3), IBAN, Luhn, expiry status, versioned serde DTOs. No I/O, no async, no platform code. `docwallet-ffi` crate = UniFFI adapter only. |
+| `apps/ios/` (Swift) | SwiftUI UI, SwiftData persistence, CryptoKit/Keychain, LocalAuthentication, VisionKit scan, Vision OCR, Photos/Files import, secure clipboard, notifications, privacy cover, localization. |
 
-Integration: `scripts/build-core.sh` (iOS repo) calls `docwallet-core/scripts/build-xcframework.sh`,
+Integration: `apps/ios/scripts/build-core.sh` calls `core/scripts/build-xcframework.sh`,
 which builds static libs for `aarch64-apple-ios`, `aarch64-apple-ios-sim`, `x86_64-apple-ios`,
 generates Swift bindings with UniFFI and writes them into the local package
 `Packages/DocWalletCore` (generated files are git-ignored).

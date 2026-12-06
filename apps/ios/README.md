@@ -6,8 +6,8 @@ DocWallet is a private, local-first wallet for reference copies of passports, ID
 visas, driving licences, bank and insurance cards and certificates, for you and your family.
 It has no account, no backend, no analytics and no network use.
 
-Document semantics (templates, validation, MRZ, expiry) come from the Rust
-[docwallet-core](https://github.com/JinyangWang27/docwallet-core) through UniFFI.
+Document semantics (templates, validation, MRZ, expiry) come from the Rust core in [`core/`](../../core)
+through UniFFI.
 
 **Status: v0.1 personal beta.** Read [docs/SECURITY.md](docs/SECURITY.md) before you trust it with real
 documents, especially the section on key loss and backups.
@@ -38,19 +38,14 @@ documents, especially the section on key loss and backups.
 
 - macOS with Xcode 16 or later (developed with Xcode 27.1). The deployment target is iOS 17.0.
 - Rust via rustup (stable). The build script adds the iOS targets.
-- `docwallet-core` checked out next to this repo:
-
-```
-docwallet/
-├── docwallet-core/
-└── docwallet-ios/
-```
+- The Rust core at `core/` in this repository (this app lives at `apps/ios/`). To build against a core
+  somewhere else, set `DOCWALLET_CORE_DIR`.
 
 ## Build and test
 
 ```sh
 # 1. Build the Rust core into Packages/DocWalletCore (XCFramework + generated Swift; git-ignored).
-#    Re-run whenever docwallet-core changes. Pass --debug for a faster, larger build.
+#    Re-run whenever core/ changes. Pass --debug for a faster, larger build.
 scripts/build-core.sh
 
 # 2. Build and run the tests on a simulator. List simulators with: xcrun simctl list devices available
@@ -59,7 +54,8 @@ xcodebuild -project DocWallet.xcodeproj -scheme DocWallet \
   -destination 'platform=iOS Simulator,name=<simulator name>' test
 ```
 
-`Packages/DocWalletCore/CORE_REVISION` records which core commit was built.
+`Packages/DocWalletCore/CORE_REVISION` records the last commit that touched `core/` when it was built
+(with `-dirty` if `core/` had uncommitted changes).
 
 To update the String Catalog after changing UI text: build for the simulator with
 `-derivedDataPath build/DerivedData`, add translations in `scripts/gen_strings.py`, and run it.
