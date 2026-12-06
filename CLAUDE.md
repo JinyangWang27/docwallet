@@ -88,7 +88,9 @@ After you change UI strings:
 - `Security/`: `Vault` (AES-GCM, with one 256-bit key in the Keychain, `WhenUnlockedThisDeviceOnly`; the
   record UUID is the associated data), `Authenticator`, `SecureClipboard` (local-only and expiring) and
   `PrivacySession` (clears revealed state when the app goes to the background).
-- Data model: `Holder` → `Document` → `DocumentField` / `Attachment`.
+- Data model: `Holder` → `Document` → `DocumentField` / `DocumentVersion` → `Attachment`. Fields belong to the
+  document and are shared by its versions (original, attestation, translation…); a version is pages only.
+  Every document has at least one version (schema 1 data migrates to one Original version).
   - Protected field values live only in `sealedValue`. Unprotected ones live in `plainValue`.
   - Attachments are encrypted files at `Attachments/<uuid>.dwenc`.
   - Search covers only the title, type and holder name.

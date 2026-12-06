@@ -63,6 +63,9 @@ enum AppBootstrap {
             let container = try ModelContainer(
                 for: schema, migrationPlan: DocWalletMigrationPlan.self,
                 configurations: ModelConfiguration(schema: schema, url: location.store))
+            // Normally a no-op: the migration to versions already grouped every attachment. Should anything have
+            // been left without a version, it joins its document's first one (metadata only, nothing decrypted).
+            try? DocWalletMigrationPlan.groupUnversionedAttachments(in: container.mainContext)
             let store = WalletStore(
                 context: container.mainContext,
                 vault: Vault(keyStore: KeychainKeyStore(), markerURL: location.vaultMarker),

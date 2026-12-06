@@ -221,3 +221,78 @@ extension ExpiryStatus {
         }
     }
 }
+
+extension VersionKind: @retroactive Identifiable {
+    public var id: String { rawValue }
+
+    static let all: [VersionKind] = versionKinds()
+
+    /// The stable name stored in SwiftData (from the core).
+    var rawValue: String { versionKindName(kind: self) }
+
+    var localizedName: String {
+        switch self {
+        case .original: String(localized: "Original")
+        case .attestation: String(localized: "Attestation")
+        case .translation: String(localized: "Translation")
+        case .certifiedCopy: String(localized: "Certified Copy")
+        case .other: String(localized: "Other")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .original: "doc.text"
+        case .attestation: "seal"
+        case .translation: "character.book.closed"
+        case .certifiedCopy: "doc.on.doc"
+        case .other: "doc"
+        }
+    }
+
+    /// See `VersionKind::reads_for_suggestions` in the core.
+    var readsForSuggestions: Bool { versionKindReadsForSuggestions(kind: self) }
+}
+
+/// Names of BCP 47 language tags, from the system's locale data (nothing is bundled).
+enum LanguageNames {
+    /// Offered first when choosing a version's language (from the core).
+    static let common: [String] = documentLanguages()
+
+    /// The language the app's text is shown in (not necessarily the region's language).
+    static var appLocale: Locale { Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en") }
+
+    /// Every language the system has a name for, as two-letter codes, sorted by their name in the app's language.
+    static var all: [String] {
+        let locale = appLocale
+        return Locale.LanguageCode.isoLanguageCodes.map(\.identifier)
+            .filter { $0.count == 2 && locale.localizedString(forLanguageCode: $0) != nil }
+            .sorted { localized($0).localizedStandardCompare(localized($1)) == .orderedAscending }
+    }
+
+    /// In the app's language, e.g. "Arabic" or "阿拉伯语".
+    static func localized(_ tag: String) -> String {
+        appLocale.localizedString(forIdentifier: tag) ?? tag
+    }
+
+    /// In the language itself, e.g. "العربية" or "中文": what is printed on the pages.
+    static func native(_ tag: String) -> String {
+        Locale(identifier: tag).localizedString(forIdentifier: tag) ?? localized(tag)
+    }
+}
+
+extension DocumentVersion {
+    /// "Translation · العربية", or just the kind without a language. A label, when set, is added after it.
+    var title: String { VersionTitle.text(kind: kind, language: language, label: label) }
+    /// The same for VoiceOver, with the language named in the app's language.
+    var accessibilityTitle: String { VersionTitle.text(kind: kind, language: language, label: label, spoken: true) }
+}
+
+enum VersionTitle {
+    static func text(kind: VersionKind, language: String?, label: String, spoken: Bool = false) -> String {
+        var parts = [kind.localizedName]
+        if let language { parts.append(spoken ? LanguageNames.localized(language) : LanguageNames.native(language)) }
+        if !label.isEmpty { parts.append(label) }
+        return parts.joined(separator: spoken ? ", " : " · ")
+    }
+}
