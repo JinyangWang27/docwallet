@@ -29,6 +29,26 @@ enum ImageProcessing {
 
     static func pdfPageCount(_ data: Data) -> Int? { PDFDocument(data: data)?.pageCount }
 
+    /// Renders PDF pages (those in `pages` that exist) to images in memory, the longer side `dimension` pixels.
+    static func pdfPageImages(_ data: Data, pages: Range<Int>, dimension: CGFloat = 2000) -> [CGImage] {
+        guard let pdf = PDFDocument(data: data) else { return [] }
+        return pages.clamped(to: 0..<pdf.pageCount).compactMap { i in
+            guard let page = pdf.page(at: i) else { return nil }
+            let bounds = page.bounds(for: .mediaBox)
+            let scale = dimension / max(bounds.width, bounds.height, 1)
+            return page.thumbnail(of: CGSize(width: bounds.width * scale, height: bounds.height * scale), for: .mediaBox)
+                .cgImage
+        }
+    }
+
+    /// Upright pixels of an image file (EXIF orientation applied), for the import review.
+    static func uprightImage(_ data: Data) -> CGImage? {
+        guard let jpeg = normalizedJPEG(data), let image = UIImage(data: jpeg) else { return nil }
+        return image.cgImage
+    }
+
+    static func jpeg(_ image: CGImage) -> Data? { normalizedJPEG(UIImage(cgImage: image)) }
+
     /// Renders an attachment for display. Images become a single-page PDF so one zoomable viewer handles both.
     static func displayDocument(_ data: Data, kind: AttachmentKind) -> PDFDocument? {
         switch kind {
@@ -71,11 +91,26 @@ enum OCRService {
     static func suggestions(
         from attachments: [DraftAttachment], for type: DocumentType, today: IsoDate
     ) async -> SuggestionResult {
-        let texts = await recognizeText(in: attachments, today: today)
+        suggestions(texts: await recognizeText(in: attachments, today: today), for: type, today: today)
+    }
+
+    /// Suggestions from texts already recognised, one per attachment.
+    static func suggestions(texts: [String], for type: DocumentType, today: IsoDate) -> SuggestionResult {
         let text = texts.joined(separator: "\n")
         let differentCards = containsDifferentCards(texts, today: today)
         let suggestions = differentCards ? [] : suggestFields(documentType: type, ocrText: text, today: today)
         return SuggestionResult(suggestions: suggestions, foundText: !text.isEmpty, differentCards: differentCards)
+    }
+
+    /// Text of each attachment, by id: `cached` texts are reused, the rest are recognised now.
+    static func texts(
+        for attachments: [DraftAttachment], cached: [UUID: String], today: IsoDate
+    ) async -> [UUID: String] {
+        let missing = attachments.filter { cached[$0.id] == nil }
+        let read = await recognizeText(in: missing, today: today)
+        var all = cached.filter { id, _ in attachments.contains { $0.id == id } }
+        for (attachment, text) in zip(missing, read) { all[attachment.id] = text }
+        return all
     }
 
     /// True when attachments hold verified MRZs of different cards, so suggestions would mix them up.
@@ -87,18 +122,13 @@ enum OCRService {
     }
 
     private static func images(from attachment: DraftAttachment) -> [CGImage] {
+        if let chosen = attachment.ocrImages { return chosen }
         guard let data = attachment.newData else { return [] }
         switch attachment.kind {
         case .image:
             return UIImage(data: data)?.cgImage.map { [$0] } ?? []
         case .pdf:
-            guard let pdf = PDFDocument(data: data) else { return [] }
-            return (0..<min(pdf.pageCount, maxPDFPages)).compactMap { i in
-                guard let page = pdf.page(at: i) else { return nil }
-                let bounds = page.bounds(for: .mediaBox)
-                let scale = 2000 / max(bounds.width, bounds.height, 1)
-                return page.thumbnail(of: CGSize(width: bounds.width * scale, height: bounds.height * scale), for: .mediaBox).cgImage
-            }
+            return ImageProcessing.pdfPageImages(data, pages: 0..<maxPDFPages)
         }
     }
 

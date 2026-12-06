@@ -1,3 +1,4 @@
+import CoreGraphics
 import DocWalletCore
 import Foundation
 import Observation
@@ -32,12 +33,16 @@ struct DraftAttachment: Identifiable {
     var pageCount: Int
     /// Bytes for attachments added in this editing session; `nil` for already-stored ones.
     var newData: Data?
+    /// The pages text is read from, after the import review (straightened, rotated, chosen). `nil` reads every
+    /// page of `newData` as it is; empty reads nothing. In memory only.
+    var ocrImages: [CGImage]?
 }
 
 @Observable
 final class DocumentDraft: Identifiable {
     let existingID: UUID?
-    let type: DocumentType
+    /// Fixed for saved documents; a new one can change type (see `retype`) until it is saved.
+    private(set) var type: DocumentType
     var holderID: UUID?
     /// Set when a scanned name matched no holder. Saving (while `holderID` is nil) then adds a person named after
     /// the current name fields, so corrections to a misread name carry over.
@@ -59,6 +64,9 @@ final class DocumentDraft: Identifiable {
     var fields: [DraftField]
     var attachments: [DraftAttachment]
     var reminderDays: Int?
+    /// Text recognised from each new attachment, by attachment id, so changing the type or asking for
+    /// suggestions again doesn't read the pages twice. In memory only, dropped with the draft.
+    @ObservationIgnored var recognizedTexts: [UUID: String] = [:]
 
     init(
         existingID: UUID?, type: DocumentType, holderID: UUID?, title: String, fields: [DraftField],
@@ -87,6 +95,38 @@ final class DocumentDraft: Identifiable {
     }
 
     var template: DocumentTemplate { type.template }
+
+    /// Switches a new document to another type (a wrong guess from a scan, or a wrong pick). Fields the user
+    /// typed carry over where the new type has the same field; values from a scan are dropped, since the scan
+    /// is read again for the new type. Custom fields stay. A title still naming the old type follows the new one.
+    func retype(to newType: DocumentType, defaultReminderDays: Int?) {
+        guard existingID == nil, newType != type else { return }
+        let oldName = type.localizedName
+        let old = fields
+        type = newType
+        fields = newType.template.fields.map { def in
+            var field = DraftField(
+                key: def.key, label: def.label, kind: def.kind, sensitivity: def.sensitivity,
+                isProtected: def.sensitivity.protectedByDefault, isCustom: false, value: "")
+            if let typed = old.first(where: { !$0.isCustom && $0.key == def.key && !$0.value.isEmpty && !$0.fromScan }),
+                typed.kind == def.kind
+            {
+                field.value = typed.value
+                field.isProtected = typed.isProtected || def.sensitivity.protectionRequired
+            }
+            return field
+        } + old.filter(\.isCustom)
+        let trimmed = title.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty || trimmed == oldName { title = newType.localizedName }
+        reminderDays = newType.template.expiryDateKey == nil ? nil : defaultReminderDays
+    }
+
+    /// Everything the user can change, to tell whether Cancel would lose anything.
+    var contentSignature: [String] {
+        [type.rawValue, holderID?.uuidString ?? "", title, String(reminderDays ?? -1), String(remembersScannedName)]
+            + fields.map { "\($0.id)|\($0.label)|\($0.value)|\($0.isProtected)" }
+            + attachments.map { "\($0.id)|\($0.label)" }
+    }
 
     /// Issue/expiry fields feed the plaintext index and reminders, so they cannot be protected.
     func isDateIndexField(_ field: DraftField) -> Bool {

@@ -4,49 +4,6 @@ import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Picks a document type, then opens the editor.
-struct AddDocumentView: View {
-    @Environment(\.dismiss) private var dismiss
-    @Query(sort: \Holder.createdAt) private var holders: [Holder]
-    let preferredHolderID: UUID?
-    @State private var draft: DocumentDraft?
-
-    var body: some View {
-        if let draft {
-            DocumentEditorView(draft: draft)
-        } else {
-            NavigationStack {
-                List {
-                    ForEach(DocumentCategory.all) { category in
-                        let types = DocumentType.all.filter { $0.category == category }
-                        Section(category.localizedName) {
-                            ForEach(types) { type in
-                                Button {
-                                    let preferred = holders.first { $0.id == preferredHolderID }?.id
-                                    draft = DocumentDraft(
-                                        type: type, holderID: preferred ?? holders.first?.id,
-                                        defaultReminderDays: AppSettings.defaultReminderDays(for: type))
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        DocumentIcon(type: type, size: 32)
-                                        Text(type.localizedName).foregroundStyle(.primary)
-                                    }
-                                }
-                                .accessibilityIdentifier("type.\(type.rawValue)")
-                            }
-                        }
-                    }
-                }
-                .navigationTitle("Add Document")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                }
-            }
-        }
-    }
-}
-
 struct SuggestionResult: Identifiable {
     let id = UUID()
     let suggestions: [FieldSuggestion]
@@ -90,6 +47,12 @@ struct DocumentEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \Holder.createdAt) private var holders: [Holder]
     @Bindable var draft: DocumentDraft
+    /// What the add flow already filled in from its scan, shown when the editor opens.
+    var initialStatus: AutofillStatus?
+    /// Suggestions the add flow couldn't apply by itself (different cards), shown for review when it opens.
+    var initialSuggestions: SuggestionResult?
+    /// The type was worked out from the scan, so say so beside it.
+    var detectedType = false
 
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showingScanner = false
@@ -106,6 +69,9 @@ struct DocumentEditorView: View {
     /// Template fields shown under Details: primary ones plus any holding a value. Worked out when the editor
     /// opens and after each scan, never while typing, so rows don't jump.
     @State private var upfrontIDs: Set<UUID> = []
+    @State private var appeared = false
+    @State private var showingTypes = false
+    @State private var typeWasDetected = false
 
     private var isNew: Bool { draft.existingID == nil }
     private var moreCount: Int { draft.fields.filter { !$0.isCustom && !upfrontIDs.contains($0.id) }.count }
@@ -121,6 +87,7 @@ struct DocumentEditorView: View {
         NavigationStack {
             Form {
                 Section {
+                    typeRow
                     TextField("Title", text: $draft.title)
                         .accessibilityIdentifier("documentTitle")
                     Picker("Holder", selection: $draft.holderID) {
@@ -133,8 +100,6 @@ struct DocumentEditorView: View {
                         Toggle("Remember “\(name)” as another name for \(holder.name)", isOn: $draft.remembersScannedName)
                             .font(.subheadline)
                     }
-                } header: {
-                    Label(draft.type.localizedName, systemImage: draft.type.symbol)
                 }
 
                 attachmentsSection
@@ -178,7 +143,14 @@ struct DocumentEditorView: View {
                     }
                 }
             }
-            .onAppear(perform: refreshUpfront)
+            .onAppear {
+                refreshUpfront()
+                guard !appeared else { return }
+                appeared = true
+                typeWasDetected = detectedType
+                autofillStatus = initialStatus
+                suggestionResult = initialSuggestions
+            }
             // Collapsing "More details" must not hide what the user just typed there.
             .onChange(of: showingMore) { _, open in if !open { refreshUpfront() } }
             // A scan fills fields in one go: move them into view then.
@@ -213,9 +185,19 @@ struct DocumentEditorView: View {
                 .ignoresSafeArea()
             }
             .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.image, .pdf], allowsMultipleSelection: true) {
-                if importFiles($0) { autofill() }
+                importFiles($0)
             }
             .onChange(of: photoItems) { _, items in loadPhotos(items) }
+            .sheet(isPresented: $showingTypes) {
+                NavigationStack {
+                    DocumentTypeList(current: draft.type) { changeType(to: $0) }
+                        .navigationTitle("Document Type")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showingTypes = false } }
+                        }
+                }
+            }
             .sheet(item: $suggestionResult) { result in
                 SuggestionsView(result: result, type: draft.type) {
                     draft.applyScan($0, holders: holders)
@@ -228,6 +210,40 @@ struct DocumentEditorView: View {
                 Text(errorMessage ?? "")
             }
         }
+    }
+
+    /// The type, and for a new document a way to change it (a wrong guess from the scan, or a wrong pick).
+    private var typeRow: some View {
+        HStack(spacing: 12) {
+            DocumentIcon(type: draft.type, size: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(draft.type.localizedName).font(.headline)
+                if typeWasDetected {
+                    Text("Recognised from the scan").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            if isNew {
+                Button("Change") { showingTypes = true }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .accessibilityLabel(Text("Change document type"))
+                    .accessibilityIdentifier("changeType")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("documentType")
+    }
+
+    private func changeType(to type: DocumentType) {
+        showingTypes = false
+        guard type != draft.type else { return }
+        draft.retype(to: type, defaultReminderDays: AppSettings.defaultReminderDays(for: type))
+        typeWasDetected = false
+        upfrontIDs = []
+        refreshUpfront()
+        // Read the scans again for the new type's fields (the text itself is kept, so this is quick).
+        if hasNewAttachments { autofill() }
     }
 
     private var attachmentsSection: some View {
@@ -301,46 +317,32 @@ struct DocumentEditorView: View {
         importingPhotos = true
         Task {
             defer { importingPhotos = false }
-            var added = false
-            for item in items {
-                guard let data = try? await item.loadTransferable(type: Data.self),
-                    let jpeg = ImageProcessing.normalizedJPEG(data)
-                else {
-                    errorMessage = String(localized: "One of the photos couldn't be read.")
-                    continue
-                }
-                addAttachment(jpeg, kind: .image, pageCount: 1)
-                added = true
-            }
+            let (sources, failed) = await ImportLoader.load(items)
             photoItems = []
-            if added { autofill() }
+            if failed { errorMessage = String(localized: "One of the photos couldn't be read.") }
+            received(sources)
         }
     }
 
-    /// Returns whether anything was added.
-    private func importFiles(_ result: Result<[URL], Error>) -> Bool {
-        guard case .success(let urls) = result else { return false }
-        let before = draft.attachments.count
-        for url in urls {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else {
-                errorMessage = String(localized: "\(url.lastPathComponent) couldn't be read.")
-                continue
-            }
-            if UTType(filenameExtension: url.pathExtension)?.conforms(to: .pdf) == true {
-                guard let pages = ImageProcessing.pdfPageCount(data) else {
-                    errorMessage = String(localized: "\(url.lastPathComponent) isn't a readable PDF.")
-                    continue
-                }
-                addAttachment(data, kind: .pdf, pageCount: pages)
-            } else if let jpeg = ImageProcessing.normalizedJPEG(data) {
-                addAttachment(jpeg, kind: .image, pageCount: 1)
-            } else {
-                errorMessage = String(localized: "\(url.lastPathComponent) isn't a supported image.")
-            }
+    private func importFiles(_ result: Result<[URL], Error>) {
+        guard case .success(let urls) = result else { return }
+        let (sources, failures) = ImportLoader.load(urls)
+        if !failures.isEmpty { errorMessage = failures.joined(separator: "\n") }
+        received(sources)
+    }
+
+    private func received(_ sources: [ImportSource]) {
+        guard !sources.isEmpty else { return }
+        add(ImportLoader.unreviewed(sources))
+    }
+
+    private func add(_ imports: [ReviewedImport]) {
+        for item in imports {
+            var attachment = item.attachment
+            attachment.label = draft.nextAttachmentLabel(for: item.kind)
+            draft.attachments.append(attachment)
         }
-        return draft.attachments.count > before
+        if !imports.isEmpty { autofill() }
     }
 
     /// Review sheet: every suggestion, including ones that differ from what the user entered.
@@ -371,9 +373,14 @@ struct DocumentEditorView: View {
         let attachments = draft.attachments.filter { $0.newData != nil }
         let ids = Set(attachments.map(\.id))
         let type = draft.type
+        let cached = draft.recognizedTexts
         recognition = Task {
-            let result = await OCRService.suggestions(from: attachments, for: type, today: ISODay.today)
+            let today = ISODay.today
+            let texts = await OCRService.texts(for: attachments, cached: cached, today: today)
             guard !Task.isCancelled else { return }
+            draft.recognizedTexts.merge(texts) { _, new in new }
+            let result = OCRService.suggestions(
+                texts: attachments.map { texts[$0.id] ?? "" }, for: type, today: today)
             recognizing = false
             guard Set(draft.attachments.filter { $0.newData != nil }.map(\.id)) == ids else { return }
             completion(result)

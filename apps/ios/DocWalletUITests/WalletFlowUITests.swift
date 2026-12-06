@@ -34,8 +34,7 @@ final class WalletFlowUITests: XCTestCase {
         app.buttons["getStarted"].tap()
 
         XCTAssertTrue(app.staticTexts["No Documents Yet"].waitForExistence(timeout: 5))
-        app.buttons["addDocument"].firstMatch.tap()
-        app.buttons["type.passport"].tap()
+        addManually(.passport, in: app)
 
         let surname = app.textFields["field.surname"]
         scrollTo(surname, in: app)
@@ -80,8 +79,7 @@ final class WalletFlowUITests: XCTestCase {
         name.tap()
         name.typeText("Test Person")
         app.buttons["getStarted"].tap()
-        app.buttons["addDocument"].firstMatch.tap()
-        app.buttons["type.passport"].tap()
+        addManually(.passport, in: app)
 
         // The form builds rows lazily, so the reminder row only exists once scrolled near it.
         XCTAssertTrue(app.buttons["type.passport"].waitForExistence(timeout: 1) || app.navigationBars.firstMatch.exists)
@@ -112,8 +110,7 @@ final class WalletFlowUITests: XCTestCase {
         name.tap()
         name.typeText("Test Person")
         app.buttons["getStarted"].tap()
-        app.buttons["addDocument"].firstMatch.tap()
-        app.buttons["type.passport"].tap()
+        addManually(.passport, in: app)
         let surname = app.textFields["field.surname"]
         scrollTo(surname, in: app)
         surname.tap()
@@ -149,6 +146,9 @@ final class WalletFlowUITests: XCTestCase {
         app.buttons["getStarted"].tap()
         XCTAssertTrue(app.staticTexts["还没有证件"].waitForExistence(timeout: 5))
         app.buttons["addDocument"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["add.manual"].waitForExistence(timeout: 5))
+        snapshot(app, "zh-add")
+        app.buttons["add.manual"].tap()
         XCTAssertTrue(app.buttons["type.passport"].waitForExistence(timeout: 5))
         snapshot(app, "zh-types")
         app.buttons["type.passport"].tap()
@@ -192,6 +192,75 @@ final class WalletFlowUITests: XCTestCase {
         return app
     }
 
+    /// Scan-first add flow with a made-up passport page in place of the Photos picker (see
+    /// `ImportLoader.sample`): the type is worked out and the editor opens filled in; the type can be changed.
+    func testImportDetectsTypeAndFillsEditor() {
+        let app = XCUIApplication()
+        app.launchEnvironment["DOCWALLET_DATA_SUFFIX"] = "UITests"
+        app.launchArguments += ["-resetTestData", "-uiTestSampleImport", "-AppleLanguages", "(en)"]
+        app.launch()
+        onboard(app)
+        app.buttons["addDocument"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["add.scan"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["add.files"].exists)
+        snapshot(app, "add-choose")
+        app.buttons["add.photos"].tap()
+        continueReviewIfShown(app)
+
+        XCTAssertTrue(app.staticTexts["Recognised from the scan"].waitForExistence(timeout: 60), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Passport"].exists)
+        let surname = app.textFields["field.surname"]
+        XCTAssertTrue(surname.waitForExistence(timeout: 5))
+        XCTAssertEqual(surname.value as? String, "ERIKSSON")
+        snapshot(app, "add-editor-detected")
+
+        // A wrong guess can be changed; typed-in values for shared fields carry over, scanned ones are re-read.
+        app.buttons["changeType"].tap()
+        XCTAssertTrue(app.buttons["type.national_id"].waitForExistence(timeout: 5))
+        app.buttons["type.national_id"].tap()
+        XCTAssertTrue(app.staticTexts["National ID Card"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Recognised from the scan"].exists)
+        XCTAssertEqual(app.textFields["field.surname"].value as? String, "ERIKSSON", "filled again from the same scan")
+    }
+
+    /// Manual path: the type list puts common types first and can be searched.
+    func testTypeListSearch() {
+        let app = launch(reset: true)
+        onboard(app)
+        app.buttons["addDocument"].firstMatch.tap()
+        app.buttons["add.manual"].tap()
+        XCTAssertTrue(app.buttons["type.passport"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Common"].exists)
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("marr")
+        XCTAssertTrue(app.buttons["type.marriage_certificate"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["type.passport"].exists)
+        app.buttons["type.marriage_certificate"].tap()
+        XCTAssertTrue(app.staticTexts["Marriage Certificate"].waitForExistence(timeout: 5))
+    }
+
+    /// The import review (Photos and Files only) shows before text is read; its Continue goes on.
+    private func continueReviewIfShown(_ app: XCUIApplication) {
+        let next = app.buttons["reviewContinue"]
+        if next.waitForExistence(timeout: 10) {
+            XCTAssertTrue(next.waitForEnabled(timeout: 60))
+            next.tap()
+        }
+    }
+
+    private enum AddType: String { case passport }
+
+    private func addManually(_ type: AddType, in app: XCUIApplication) {
+        app.buttons["addDocument"].firstMatch.tap()
+        let manual = app.buttons["add.manual"]
+        XCTAssertTrue(manual.waitForExistence(timeout: 5))
+        manual.tap()
+        let row = app.buttons["type.\(type.rawValue)"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+    }
+
     private func onboard(_ app: XCUIApplication) {
         let name = app.textFields["onboardingName"]
         XCTAssertTrue(name.waitForExistence(timeout: 10))
@@ -206,5 +275,12 @@ final class WalletFlowUITests: XCTestCase {
         shot.name = name
         shot.lifetime = .keepAlways
         add(shot)
+    }
+}
+
+extension XCUIElement {
+    func waitForEnabled(timeout: TimeInterval) -> Bool {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: self)
+        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
     }
 }

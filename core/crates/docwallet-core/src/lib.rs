@@ -4,6 +4,7 @@
 //! normalization/validation, ICAO MRZ parsing, expiry status and portable DTOs.
 
 pub mod date;
+pub mod detect;
 pub mod expiry;
 pub mod model;
 pub mod mrz;
@@ -12,6 +13,7 @@ pub mod template;
 pub mod validate;
 
 pub use date::Date;
+pub use detect::{date_field_hint, detect_document_type, DateFieldHint, TypeDetection};
 pub use expiry::{
     expiry_status, reminder_date, trip_validity, ExpiryStatus, TripValidity, DEFAULT_WARNING_DAYS,
 };
