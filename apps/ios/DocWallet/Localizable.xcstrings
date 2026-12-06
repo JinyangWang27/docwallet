@@ -434,6 +434,7 @@
       }
     },
     "Address": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -540,6 +541,7 @@
       }
     },
     "BIC / SWIFT": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -606,6 +608,7 @@
       }
     },
     "Bank": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -702,6 +705,7 @@
       }
     },
     "Card number": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -748,6 +752,7 @@
       }
     },
     "Cardholder name": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -764,6 +769,7 @@
       }
     },
     "Categories": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -780,6 +786,7 @@
       }
     },
     "Certificate number": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1126,6 +1133,7 @@
       }
     },
     "Date of birth": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1142,6 +1150,7 @@
       }
     },
     "Date of expiry": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1158,6 +1167,7 @@
       }
     },
     "Date of issue": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1174,6 +1184,7 @@
       }
     },
     "Date of marriage": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1400,6 +1411,7 @@
       }
     },
     "Document number": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1661,6 +1673,16 @@
         }
       }
     },
+    "Expires %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 到期"
+          }
+        }
+      }
+    },
     "Expires today": {
       "localizations": {
         "zh-Hans": {
@@ -1682,6 +1704,7 @@
       }
     },
     "Expiry (MM/YY)": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1788,6 +1811,7 @@
       }
     },
     "Father's name": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1912,6 +1936,7 @@
       }
     },
     "Full name": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1938,6 +1963,7 @@
       }
     },
     "Given names": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1984,6 +2010,7 @@
       }
     },
     "IBAN": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2000,6 +2027,7 @@
       }
     },
     "ID number": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2066,6 +2094,7 @@
       }
     },
     "Insured person": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2082,6 +2111,7 @@
       }
     },
     "Insurer": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2098,6 +2128,7 @@
       }
     },
     "Insurer phone": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2124,6 +2155,7 @@
       }
     },
     "Issuing authority": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2140,6 +2172,7 @@
       }
     },
     "Issuing country": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2196,6 +2229,7 @@
       }
     },
     "Licence number": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2212,6 +2246,7 @@
       }
     },
     "Machine-readable zone": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2248,6 +2283,7 @@
       }
     },
     "Member number": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2294,6 +2330,7 @@
       }
     },
     "Mother's name": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2340,6 +2377,7 @@
       }
     },
     "Nationality": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2366,6 +2404,7 @@
       }
     },
     "Network": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2562,6 +2601,7 @@
       }
     },
     "Number of entries": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2726,6 +2766,7 @@
       }
     },
     "Passport number": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2772,6 +2813,7 @@
       }
     },
     "Permit number": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2788,6 +2830,7 @@
       }
     },
     "Permit type": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2814,6 +2857,7 @@
       }
     },
     "Personal number": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2850,6 +2894,7 @@
       }
     },
     "Place of birth": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2866,7 +2911,6 @@
       }
     },
     "Place of issue": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2883,6 +2927,7 @@
       }
     },
     "Place of marriage": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2899,6 +2944,7 @@
       }
     },
     "Policy number": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2995,6 +3041,7 @@
       }
     },
     "Registration office": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3011,6 +3058,7 @@
       }
     },
     "Remarks": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3297,6 +3345,7 @@
       }
     },
     "Sex": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3363,6 +3412,7 @@
       }
     },
     "Spouse": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3439,6 +3489,7 @@
       }
     },
     "Surname": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3873,6 +3924,7 @@
       }
     },
     "Valid from": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3889,6 +3941,7 @@
       }
     },
     "Valid until": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3945,6 +3998,7 @@
       }
     },
     "Visa number": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3961,6 +4015,7 @@
       }
     },
     "Visa type": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {

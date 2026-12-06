@@ -106,17 +106,10 @@ struct DocumentDetailView: View {
 
     private var header: some View {
         Section {
-            HStack(spacing: 16) {
-                DocumentIcon(type: document.type, size: 56)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(document.title).font(.title3.bold())
-                    if document.title != document.type.localizedName {
-                        Text(document.type.localizedName).foregroundStyle(.secondary)
-                    }
-                    Label(document.holderName, systemImage: "person").font(.subheadline).foregroundStyle(.secondary)
-                }
-            }
-            .padding(.vertical, 4)
+            DocumentCard(document: document, style: .header)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+                .accessibilityAddTraits(.isHeader)
         }
     }
 

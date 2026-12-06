@@ -1,41 +1,81 @@
 import XCTest
 
-/// Captures App Store screenshots from made-up data. Skipped unless `TEST_RUNNER_SCREENSHOT_DIR` is set:
+/// Captures screenshots from made-up data. Skipped unless `TEST_RUNNER_SCREENSHOT_DIR` is set:
 ///   TEST_RUNNER_SCREENSHOT_DIR=/abs/dir TEST_RUNNER_SCREENSHOT_LANG=zh-Hans xcodebuild ... test \
 ///     -only-testing:DocWalletUITests/ScreenshotUITests
+/// The simulator's appearance (light or dark) is used as it is; set it with `xcrun simctl ui <device> appearance`.
 final class ScreenshotUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
+
+    private func launch(_ language: String, extra: [String] = []) -> XCUIApplication {
+        let locale = language.hasPrefix("zh") ? "zh_CN" : "en_GB"
+        let app = XCUIApplication()
+        app.launchEnvironment["DOCWALLET_DATA_SUFFIX"] = "Screenshots"
+        app.launchArguments += [
+            "-resetTestData", "-seedScreenshotData", "-uiTestSampleImport", "-AppleLanguages", "(\(language))",
+            "-AppleLocale", locale,
+        ] + extra
+        app.launch()
+        return app
+    }
 
     func testCaptureAppStoreScreenshots() throws {
         let env = ProcessInfo.processInfo.environment
         guard let dir = env["SCREENSHOT_DIR"] else { throw XCTSkip("set TEST_RUNNER_SCREENSHOT_DIR to capture") }
         let language = env["SCREENSHOT_LANG"] ?? "en-GB"
-        let locale = language.hasPrefix("zh") ? "zh_CN" : "en_GB"
-
-        let app = XCUIApplication()
-        app.launchEnvironment["DOCWALLET_DATA_SUFFIX"] = "Screenshots"
-        app.launchArguments += [
-            "-resetTestData", "-seedScreenshotData", "-AppleLanguages", "(\(language))", "-AppleLocale", locale,
-        ]
-        app.launch()
+        let zh = language.hasPrefix("zh")
+        let app = launch(language)
 
         let addButton = app.buttons["addDocument"].firstMatch
         XCTAssertTrue(addButton.waitForExistence(timeout: 15))
         sleep(1)
         save("1-wallet", dir)
 
-        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", language.hasPrefix("zh") ? "护照" : "Passport"))
-            .firstMatch
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", zh ? "护照" : "Passport")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.tap()
         sleep(1)
         save("2-detail", dir)
+        app.swipeUp()
+        sleep(1)
+        save("2b-detail-attachments", dir)
         app.navigationBars.buttons.firstMatch.tap()  // back to the wallet
 
-        app.buttons["addDocument"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["type.passport"].waitForExistence(timeout: 5))
+        addButton.tap()
+        XCTAssertTrue(app.buttons["add.manual"].waitForExistence(timeout: 5))
         sleep(1)
         save("3-add", dir)
+        app.buttons["add.manual"].tap()
+        XCTAssertTrue(app.buttons["type.passport"].waitForExistence(timeout: 5))
+        sleep(1)
+        save("3b-types", dir)
+        app.navigationBars.buttons.firstMatch.tap()
+
+        app.buttons["add.photos"].tap()
+        let next = app.buttons["reviewContinue"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        XCTAssertTrue(next.waitForEnabled(timeout: 60))
+        sleep(1)
+        save("4-review", dir)
+        next.tap()
+        XCTAssertTrue(app.buttons["changeType"].waitForExistence(timeout: 60))
+        sleep(1)
+        save("5-editor", dir)
+        app.swipeUp()
+        sleep(1)
+        save("5b-editor-more", dir)
+    }
+
+    /// The home screen at an accessibility text size.
+    func testCaptureLargeText() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let dir = env["SCREENSHOT_DIR"] else { throw XCTSkip("set TEST_RUNNER_SCREENSHOT_DIR to capture") }
+        let app = launch(
+            env["SCREENSHOT_LANG"] ?? "en-GB",
+            extra: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
+        XCTAssertTrue(app.buttons["addDocument"].firstMatch.waitForExistence(timeout: 15))
+        sleep(1)
+        save("6-wallet-large-text", dir)
     }
 
     private func save(_ name: String, _ dir: String) {

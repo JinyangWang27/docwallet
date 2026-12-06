@@ -348,6 +348,7 @@ ZH = {
     "Top left corner": "左上角",
     "Top right corner": "右上角",
     "Whole Page": "整页",
+    "Expires %@": "%@ 到期",
     "—": "—",
 }
 

@@ -118,18 +118,26 @@ struct WalletView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                if documents.isEmpty {
-                    emptyState
-                } else {
-                    filterChips
-                    if isFiltering {
-                        resultsSection
+            ScrollView {
+                // Not lazy: one document can be in two sections (Needs attention and its category).
+                VStack(alignment: .leading, spacing: 12) {
+                    if documents.isEmpty {
+                        emptyState
                     } else {
-                        overviewSections
+                        filterChips
+                        if isFiltering {
+                            resultsSection
+                        } else {
+                            overviewSections
+                        }
                     }
                 }
+                .padding(.horizontal)
+                .padding(.bottom, 24)
+                .frame(maxWidth: 700)
+                .frame(maxWidth: .infinity)
             }
+            .background(Color(.systemGroupedBackground))
             .navigationTitle("Wallet")
             .onChange(of: holders.map(\.id)) { _, ids in
                 // A deleted holder must not keep filtering (and hiding) everything.
@@ -190,12 +198,11 @@ struct WalletView: View {
             Button("Add Your First Document") { showingAdd = true }
                 .buttonStyle(.borderedProminent)
         }
-        .listRowBackground(Color.clear)
+        .padding(.top, 40)
     }
 
     private var filterChips: some View {
-        Section {
-            ScrollView(.horizontal, showsIndicators: false) {
+        ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     if holders.count > 1 {
                         ForEach(holders) { holder in
@@ -214,9 +221,7 @@ struct WalletView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 4)
             }
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-        }
+            .padding(.horizontal, -16)
     }
 
     @ViewBuilder
@@ -224,19 +229,16 @@ struct WalletView: View {
         let results = results
         if results.isEmpty {
             ContentUnavailableView.search(text: search)
-                .listRowBackground(Color.clear)
         } else {
-            Section("\(results.count) documents") {
-                ForEach(results) { doc in NavigationLink(value: doc) { DocumentRow(document: doc) } }
-            }
+            SectionHeader(title: Text("\(results.count) documents"))
+            ForEach(results) { card($0) }
         }
     }
 
     @ViewBuilder
     private var overviewSections: some View {
         if let backupHint {
-            Section {
-                HStack(alignment: .top) {
+            HStack(alignment: .top) {
                     Button { showingSettings = true } label: {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {
@@ -255,25 +257,25 @@ struct WalletView: View {
                     }
                     .accessibilityLabel(Text("Dismiss"))
                     .accessibilityIdentifier("dismissBackupBanner")
-                }
-                .buttonStyle(.borderless)
             }
+            .buttonStyle(.borderless)
+            .padding()
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         if !attention.isEmpty {
-            Section("Needs attention") {
-                ForEach(attention) { doc in NavigationLink(value: doc) { DocumentRow(document: doc) } }
-            }
+            SectionHeader(title: Text("Needs attention"))
+            ForEach(attention) { card($0) }
         }
         if documents.count > 3 {
             collapsibleSection(id: Self.recentSectionID, title: Text("Recently added"), count: 3) {
-                ForEach(documents.prefix(3)) { doc in NavigationLink(value: doc) { DocumentRow(document: doc) } }
+                ForEach(documents.prefix(3)) { card($0) }
             }
         }
         ForEach(DocumentCategory.all) { category in
             let docs = sorted(documents.filter { $0.type.category == category })
             if !docs.isEmpty {
                 collapsibleSection(id: "category.\(category)", title: Text(category.localizedName), count: docs.count) {
-                    ForEach(docs) { doc in NavigationLink(value: doc) { DocumentRow(document: doc) } }
+                    ForEach(docs) { card($0) }
                 }
             }
         }
@@ -287,10 +289,7 @@ extension WalletView {
         id: String, title: Text, count: Int, @ViewBuilder content: () -> Content
     ) -> some View {
         let isCollapsed = collapsed.contains(id)
-        Section {
-            if !isCollapsed { content() }
-        } header: {
-            Button {
+        Button {
                 withAnimation { toggle(id) }
             } label: {
                 HStack {
@@ -307,7 +306,29 @@ extension WalletView {
             .accessibilityIdentifier("section.\(id)")
             .accessibilityAddTraits(.isHeader)
             .accessibilityValue(isCollapsed ? Text("Collapsed") : Text("Expanded"))
+            .font(.headline)
+            .foregroundStyle(.secondary)
+            .padding(.top, 12)
+        if !isCollapsed { content() }
+    }
+
+    fileprivate func card(_ document: WalletDocument) -> some View {
+        NavigationLink(value: document) {
+            DocumentCard(document: document)
         }
+        .buttonStyle(.plain)
+    }
+}
+
+struct SectionHeader: View {
+    let title: Text
+
+    var body: some View {
+        title
+            .font(.headline)
+            .foregroundStyle(.secondary)
+            .padding(.top, 12)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
