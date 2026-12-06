@@ -3,12 +3,12 @@
 
 use docwallet_core as core;
 use docwallet_core::model::{
-    AttachmentDto, AttachmentKind, DocumentDto, FieldDto, Lifecycle, PersonDto, WalletDto,
+    AttachmentDto, AttachmentKind, DocumentDto, FieldDto, Lifecycle, PersonDto, VersionDto, WalletDto,
 };
 use docwallet_core::{
     Date, DateFieldHint, DocumentCategory, DocumentTemplate, DocumentType, ExpiryStatus, FieldDefinition,
     FieldKind, FieldSuggestion, MrzChecks, MrzFormat, MrzResult, Sensitivity, TripValidity, TypeDetection,
-    ValidationIssue,
+    ValidationIssue, VersionKind,
 };
 
 uniffi::setup_scaffolding!("docwallet_core");
@@ -202,6 +202,25 @@ pub struct AttachmentDto {
     pub label: Option<String>,
 }
 
+#[uniffi::remote(Enum)]
+pub enum VersionKind {
+    Original,
+    Attestation,
+    Translation,
+    CertifiedCopy,
+    Other,
+}
+
+#[uniffi::remote(Record)]
+pub struct VersionDto {
+    pub id: String,
+    pub kind: VersionKind,
+    pub language: Option<String>,
+    pub label: Option<String>,
+    pub sort_index: u32,
+    pub attachments: Vec<AttachmentDto>,
+}
+
 #[uniffi::remote(Record)]
 pub struct Lifecycle {
     pub created_at: i64,
@@ -219,7 +238,7 @@ pub struct DocumentDto {
     pub reminder_days: Option<u32>,
     pub notes: Option<String>,
     pub fields: Vec<FieldDto>,
-    pub attachments: Vec<AttachmentDto>,
+    pub versions: Vec<VersionDto>,
     pub lifecycle: Lifecycle,
 }
 
@@ -341,6 +360,57 @@ pub fn suggest_fields(document_type: DocumentType, ocr_text: String, today: IsoD
     core::suggest_fields(document_type, &ocr_text, today)
 }
 
+/// Version kinds in the order they are offered.
+#[uniffi::export]
+pub fn version_kinds() -> Vec<VersionKind> {
+    VersionKind::ALL.to_vec()
+}
+
+/// The stable name a version kind is stored under.
+#[uniffi::export]
+pub fn version_kind_name(kind: VersionKind) -> String {
+    kind.persistence_name().into()
+}
+
+#[uniffi::export]
+pub fn version_kind_from_name(name: String) -> Option<VersionKind> {
+    VersionKind::from_persistence_name(&name)
+}
+
+/// Whether pages added to a saved document's version of this kind may be read to fill empty fields.
+#[uniffi::export]
+pub fn version_kind_reads_for_suggestions(kind: VersionKind) -> bool {
+    kind.reads_for_suggestions()
+}
+
+/// BCP 47 tags offered first when choosing a version's language.
+#[uniffi::export]
+pub fn document_languages() -> Vec<String> {
+    core::DOCUMENT_LANGUAGES.iter().map(|s| s.to_string()).collect()
+}
+
+#[uniffi::export]
+pub fn normalize_language_tag(tag: String) -> Option<String> {
+    core::normalize_language_tag(&tag)
+}
+
+#[uniffi::export]
+pub fn normalize_version_label(label: String) -> Option<String> {
+    core::normalize_version_label(&label)
+}
+
+/// The one version that a document stored before versions existed gets (see `model::legacy_version`).
+#[uniffi::export]
+pub fn legacy_version(document_id: String, attachments: Vec<AttachmentDto>) -> VersionDto {
+    core::model::legacy_version(&document_id, attachments)
+}
+
+/// The wallet schema version that `encode_wallet` writes.
+#[uniffi::export]
+pub fn wallet_schema_version() -> u32 {
+    core::model::SCHEMA_VERSION
+}
+
 #[uniffi::export]
 pub fn encode_wallet(wallet: WalletDto) -> Result<String, CoreError> {
     serde_json::to_string(&wallet).map_err(|e| CoreError::InvalidWallet {
@@ -372,11 +442,36 @@ mod tests {
             decode_wallet(future.into()),
             Err(CoreError::UnsupportedSchemaVersion { version: 99 })
         ));
-        let ok = decode_wallet(r#"{"schema_version":1,"people":[],"documents":[]}"#.into()).unwrap();
+        let ok = decode_wallet(r#"{"schema_version":2,"people":[],"documents":[]}"#.into()).unwrap();
         assert_eq!(
             encode_wallet(ok).unwrap(),
-            r#"{"schema_version":1,"people":[],"documents":[]}"#
+            r#"{"schema_version":2,"people":[],"documents":[]}"#
         );
+        assert!(decode_wallet(r#"{"schema_version":3,"people":[],"documents":[]}"#.into()).is_err());
+    }
+
+    #[test]
+    fn previous_schema_still_decodes() {
+        let v1 = r#"{"schema_version":1,"people":[],"documents":[{"id":"d","document_type":"visa",
+            "holder_id":"p","title":"Visa","fields":[],"attachments":[{"id":"a","kind":"image"}],
+            "lifecycle":{"created_at":0,"updated_at":0}}]}"#;
+        let wallet = decode_wallet(v1.into()).unwrap();
+        let versions = &wallet.documents[0].versions;
+        assert_eq!(versions.len(), 1);
+        assert_eq!(versions[0].kind, VersionKind::Original);
+        assert_eq!(versions[0].id, "d");
+        assert_eq!(versions[0].attachments[0].id, "a");
+        assert!(encode_wallet(wallet)
+            .unwrap()
+            .contains(r#""versions":[{"id":"d","kind":"original""#));
+    }
+
+    #[test]
+    fn version_kind_names_round_trip() {
+        for kind in version_kinds() {
+            assert_eq!(version_kind_from_name(version_kind_name(kind)), Some(kind));
+        }
+        assert_eq!(wallet_schema_version(), 2);
     }
 
     #[test]
