@@ -1,0 +1,1722 @@
+//! Field suggestions from OCR text. Suggestions are never authoritative:
+//! `verified` is true only when a checksum confirms the value.
+
+use crate::date::Date;
+use crate::mrz::{parse_mrz, MrzResult};
+use crate::template::{template, DocumentType, FieldKind};
+use crate::validate::{cn_resident_id_valid, iban_length, iban_valid, luhn_valid, normalize};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldSuggestion {
+    pub key: String,
+    pub value: String,
+    pub verified: bool,
+}
+
+pub fn suggest_fields(document_type: DocumentType, ocr_text: &str, today: Date) -> Vec<FieldSuggestion> {
+    let tpl = template(document_type);
+    let has = |key: &str| tpl.fields.iter().any(|f| f.key == key);
+    let mut out = Vec::new();
+    let mut push = |key: &str, value: String, verified: bool| {
+        if has(key) && !value.is_empty() && !out.iter().any(|s: &FieldSuggestion| s.key == key) {
+            out.push(FieldSuggestion {
+                key: key.into(),
+                value,
+                verified,
+            });
+        }
+    };
+
+    if has("mrz") {
+        if let Some(m) = parse_mrz(ocr_text, today) {
+            push_mrz(&m, &mut push);
+        }
+    }
+    // Chinese resident ID card: after the MRZ (whose values win), before unverified labels.
+    if document_type == DocumentType::NationalId {
+        if let Some((number, birth)) = find_cn_resident_id(ocr_text, today) {
+            // The 17th digit is odd for men and even for women.
+            let sex = if (number.as_bytes()[16] - b'0') % 2 == 1 {
+                "M"
+            } else {
+                "F"
+            };
+            push("document_number", number, true);
+            push("date_of_birth", birth.to_string(), true);
+            push("sex", sex.into(), true);
+        }
+    }
+    // A name after "姓名" (Chinese ID cards, licences). After the MRZ, whose names win.
+    if let Some(name) = find_cn_name(ocr_text) {
+        let (surname, given) = split_cn_name(&name);
+        if let Some(surname) = surname {
+            push("surname", surname, false);
+        }
+        push("given_names", given, false);
+    }
+    if let Some((issue, expiry)) = find_validity_period(ocr_text) {
+        push("issue_date", issue.to_string(), false);
+        if let Some(expiry) = expiry {
+            push("expiry_date", expiry.to_string(), false);
+        }
+    }
+    // After the MRZ, so checked values win; fills only what the MRZ lacks (or everything without one).
+    // A passport's own number is its document number; on a visa it's the holder's passport.
+    push_labelled(ocr_text, &mut |key: &str, value, verified| {
+        let key = match (document_type, key) {
+            (DocumentType::Passport, "passport_number") => "document_number",
+            _ => key,
+        };
+        push(key, value, verified)
+    });
+    // After labelled dates, so a date printed beside its own label wins.
+    push_paired_dates(ocr_text, &mut push);
+    push_labelled_places(ocr_text, &mut push);
+    push_labelled_names(ocr_text, &mut push);
+    push_sex(ocr_text, &mut push);
+    if document_type == DocumentType::Visa {
+        push_visa_fields(ocr_text, &mut push);
+    }
+    if document_type == DocumentType::NationalId {
+        if let Some((number, verified)) = find_emirates_id(ocr_text) {
+            push("document_number", number, verified);
+        }
+    }
+    if document_type == DocumentType::InsuranceCard {
+        push_ehic_fields(ocr_text, &mut push);
+    }
+    if document_type == DocumentType::DrivingLicence {
+        push_numbered_licence_fields(ocr_text, &mut push);
+    }
+    if has("iban") {
+        if let Some(iban) = find_iban(ocr_text) {
+            push("iban", iban, true);
+        }
+    }
+    if has("card_number") {
+        if let Some(card) = find_card_number(ocr_text) {
+            push("card_number", card, true);
+        }
+    }
+    if has("card_expiry") {
+        if let Some(exp) = find_month_year(ocr_text) {
+            push("card_expiry", exp, false);
+        }
+    }
+    out
+}
+
+fn push_mrz(m: &MrzResult, push: &mut impl FnMut(&str, String, bool)) {
+    let c = &m.checks;
+    // Name and country fields are not covered by check digits.
+    push("surname", m.surname.clone(), false);
+    push("given_names", m.given_names.clone(), false);
+    push("document_number", m.document_number.clone(), c.document_number);
+    push("nationality", m.nationality.clone(), false);
+    push("issuing_country", m.issuing_country.clone(), false);
+    push(
+        "date_of_birth",
+        m.birth_date.map(|d| d.to_string()).unwrap_or_default(),
+        c.birth_date,
+    );
+    push("sex", m.sex.clone(), false);
+    push(
+        "expiry_date",
+        m.expiry_date.map(|d| d.to_string()).unwrap_or_default(),
+        c.expiry_date,
+    );
+    if m.format == crate::mrz::MrzFormat::Td3 {
+        push("personal_number", m.optional_data.clone(), c.personal_number);
+    }
+    push("mrz", m.raw.clone(), m.valid);
+}
+
+/// Lowercase, unaccented labels per field, for documents (or fields) without an MRZ. English first, then
+/// what the same field is called on German, French, Spanish, Italian, Dutch and Portuguese documents.
+/// Labels of up to four letters ("dob", "exp") only count as whole words.
+const LABELS: [(&str, &[&str]); 5] = [
+    (
+        "date_of_birth",
+        &[
+            "date of birth",
+            "birth date",
+            "dob",
+            "geburtsdatum",
+            "geburtstag",
+            "date de naissance",
+            "fecha de nacimiento",
+            "data di nascita",
+            "data de nascimento",
+            "geboortedatum",
+            "出生日期",
+        ],
+    ),
+    (
+        "issue_date",
+        &[
+            "issue date",
+            "issuing date",
+            "date of issue",
+            "issued",
+            "iss",
+            "ausstellungsdatum",
+            "ausgestellt am",
+            "date de delivrance",
+            "fecha de expedicion",
+            "data di rilascio",
+            "data de emissao",
+            "datum van afgifte",
+            "afgiftedatum",
+            "签发日期",
+        ],
+    ),
+    (
+        "expiry_date",
+        &[
+            "expiry date",
+            "date of expiry",
+            "expiration date",
+            "card expiry",
+            "valid until",
+            "expires",
+            "exp",
+            "gultig bis",
+            "ablaufdatum",
+            "date d'expiration",
+            "date de fin de validite",
+            "valable jusqu'au",
+            "fecha de caducidad",
+            "valido hasta",
+            "data di scadenza",
+            "scadenza",
+            "data de validade",
+            "geldig tot",
+            "有效期至",
+            "enter before",
+            "请于此前入境",
+        ],
+    ),
+    (
+        "document_number",
+        &[
+            "license no",
+            "licence no",
+            "license number",
+            "licence number",
+            "document no",
+            "documentnummer",
+        ],
+    ),
+    ("passport_number", &["passport no", "护照号码"]),
+];
+
+/// Lowercase without the accents of western European labels, so "Gültig bis" and OCR's "Gultig bis"
+/// (accents are often lost) both read "gultig bis". Typographic apostrophes become plain ones.
+fn fold_label_text(line: &str) -> String {
+    line.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+            'ç' => 'c',
+            'è' | 'é' | 'ê' | 'ë' => 'e',
+            'ì' | 'í' | 'î' | 'ï' => 'i',
+            'ñ' => 'n',
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' => 'o',
+            'ù' | 'ú' | 'û' | 'ü' => 'u',
+            '’' | '‘' | '`' | '´' => '\'',
+            other => other,
+        })
+        .collect()
+}
+
+/// The byte offset in `line` of byte offset `b` in `fold_label_text(line)`. Folding maps character to
+/// character (accents dropped, so byte lengths differ), so offsets carry over by character count.
+fn unfolded_offset(line: &str, folded: &str, b: usize) -> usize {
+    let n = folded.get(..b).map_or(0, |f| f.chars().count());
+    line.char_indices().nth(n).map_or(line.len(), |(i, _)| i)
+}
+
+/// Whether a row holds any known field label.
+fn has_field_label(line: &str) -> bool {
+    let folded = fold_label_text(line);
+    LABELS
+        .iter()
+        .chain(PLACE_LABELS.iter())
+        .chain(NAME_LABELS.iter())
+        .flat_map(|(_, labels)| labels.iter())
+        .chain(BOUNDARY_LABELS.iter())
+        .any(|l| label_positions(&folded, l).next().is_some())
+}
+
+/// Positions where `label` occurs in `line`. Short labels must stand alone as a word: "exp" is not a
+/// label inside "expedition", nor "iss" inside "permission".
+fn label_positions<'a>(line: &'a str, label: &'a str) -> impl Iterator<Item = usize> + 'a {
+    let b = line.as_bytes();
+    line.match_indices(label).map(|(p, _)| p).filter(move |&p| {
+        let end = p + label.len();
+        label.len() > 4
+            || ((p == 0 || !b[p - 1].is_ascii_alphanumeric())
+                && !b.get(end).is_some_and(u8::is_ascii_alphanumeric))
+    })
+}
+
+/// Values printed after a label on the same line, or on a label-free line below ("Expiry Date 15-10-2027").
+/// Never verified: nothing checks them.
+fn push_labelled(text: &str, push: &mut impl FnMut(&str, String, bool)) {
+    let lines: Vec<String> = text.lines().map(fold_label_text).collect();
+    // Where each known label starts, with its field.
+    let labels_in = |line: &str| -> Vec<(&str, usize)> {
+        LABELS
+            .iter()
+            .flat_map(|(key, labels)| labels.iter().map(move |l| (*key, l)))
+            .flat_map(|(key, l)| label_positions(line, l).map(move |p| (key, p)))
+            .collect()
+    };
+    for (key, labels) in LABELS {
+        let find = |s: &str| {
+            if key.ends_with("number") {
+                find_labelled_number(s)
+            } else {
+                find_date(s)
+            }
+        };
+        let value = lines.iter().enumerate().find_map(|(i, line)| {
+            let end = labels
+                .iter()
+                .filter_map(|l| label_positions(line, l).next().map(|p| p + l.len()))
+                .min()?;
+            // Labels of other fields bound the value ("Geboortedatum/Date of Birth" is one field).
+            let others: Vec<usize> = labels_in(line)
+                .into_iter()
+                .filter(|&(k, _)| k != key)
+                .map(|(_, p)| p)
+                .collect();
+            let stop = others
+                .iter()
+                .copied()
+                .filter(|&p| p >= end)
+                .min()
+                .unwrap_or(line.len());
+            // The line below is this field's value only if neither line names another field.
+            find(&line[end..stop]).or_else(|| {
+                lines
+                    .get(i + 1)
+                    .filter(|next| others.is_empty() && labels_in(next).is_empty())
+                    .and_then(|next| find(next))
+            })
+        });
+        if let Some(value) = value {
+            push(key, value, false);
+        }
+    }
+}
+
+/// Labels of place fields. Kept apart from `LABELS`: on passports a place shares its row with a date label
+/// ("Place of birth   Date of issue"), and a second label on that row would stop the date being read from
+/// the row below. "place of iss" also matches OCR's "Place of issuc".
+const PLACE_LABELS: [(&str, &[&str]); 2] = [
+    (
+        "place_of_birth",
+        &[
+            "place of birth",
+            "出生地点",
+            "geburtsort",
+            "lieu de naissance",
+            "lugar de nacimiento",
+            "luogo di nascita",
+            "geboorteplaats",
+            "local de nascimento",
+        ],
+    ),
+    (
+        "place_of_issue",
+        &[
+            "place of issue",
+            "place of iss",
+            "签发地点",
+            "ausstellungsort",
+            "lieu de delivrance",
+            "lugar de expedicion",
+            "luogo di rilascio",
+            "plaats van afgifte",
+        ],
+    ),
+];
+
+/// Labels of fields printed below places on passports. They only end a place value.
+const BOUNDARY_LABELS: &[&str] = &[
+    "authority",
+    "签发机关",
+    "signature",
+    "签名",
+    "behorde",
+    "autorite",
+    "autoridad",
+    "autorita",
+    "autoriteit",
+];
+
+/// A place in Latin capitals on one of the two rows below its label, e.g. "SHANGHAI" from
+/// "上海/SHANGHAI 12 10月/OCT 2022" or "THE HAGUE" below a row holding only "海牙" and a date. A row's
+/// place ends at its first digit (dates printed beside it); of a bilingual "上海/SHANGHAI" the Latin part
+/// after the slash is taken. Never verified.
+fn push_labelled_places(text: &str, push: &mut impl FnMut(&str, String, bool)) {
+    let lines: Vec<&str> = text.lines().collect();
+    // Where labels of fields other than `key` start in a folded line: each ends the place value before it.
+    let label_starts = |folded: &str, key: &str| -> Vec<usize> {
+        PLACE_LABELS
+            .iter()
+            .chain(LABELS.iter())
+            .filter(|(k, _)| *k != key)
+            .flat_map(|(_, labels)| labels.iter().copied())
+            .chain(BOUNDARY_LABELS.iter().copied())
+            .flat_map(|l| label_positions(folded, l).collect::<Vec<_>>())
+            .collect()
+    };
+    // Rows below the label must be in capitals, as passports print places (OCR noise there is often mixed
+    // case). Text after the label on its own row may be title case: "Place of birth: Shanghai".
+    let place_in = |s: &str, any_case: bool| -> Option<String> {
+        let head = s.split(|c: char| c.is_ascii_digit()).next().unwrap_or("");
+        let latin = head
+            .rsplit(['/', '／'])
+            .next()
+            .unwrap_or("")
+            .trim_matches(|c: char| c.is_whitespace() || ":.-".contains(c));
+        // Latin letters, accented ones included ("Montréal", "MÜNCHEN"); not Chinese or Cyrillic.
+        let latin_letter = |c: char| c.is_alphabetic() && (c as u32) < 0x250;
+        let letter = |c: char| latin_letter(c) && (any_case || !c.is_lowercase());
+        let ok = latin.chars().filter(|&c| latin_letter(c)).count() >= 3
+            && latin.starts_with(|c: char| latin_letter(c) && c.is_uppercase())
+            && latin.chars().all(|c| letter(c) || " .'-".contains(c));
+        ok.then(|| latin.to_string())
+    };
+    for (key, labels) in PLACE_LABELS {
+        let value = lines.iter().enumerate().find_map(|(i, line)| {
+            let folded = fold_label_text(line);
+            // The value starts after the last of this field's labels on the row, so a translation
+            // ("出生地点/Place of birth: …") is skipped, and "place of issue" counts over "place of iss".
+            let end = labels
+                .iter()
+                .flat_map(|l| label_positions(&folded, l).map(move |p| p + l.len()))
+                .max()?;
+            let stop = label_starts(&folded, key)
+                .into_iter()
+                .filter(|&p| p >= end)
+                .min()
+                .unwrap_or(folded.len());
+            let inline = line
+                .get(unfolded_offset(line, &folded, end)..unfolded_offset(line, &folded, stop))
+                .unwrap_or("");
+            // After a slash: "上海/Shanghai", but not a label's translation, even cut short by OCR
+            // ("… /Date of expir").
+            let after_slash = inline.rsplit(['/', '／']).next().unwrap_or("");
+            let first = fold_label_text(after_slash.split_whitespace().next().unwrap_or(""));
+            let is_label = LABELS
+                .iter()
+                .chain(PLACE_LABELS.iter())
+                .chain(NAME_LABELS.iter())
+                .flat_map(|(_, labels)| labels.iter())
+                .any(|l| !first.is_empty() && l.split_whitespace().next() == Some(first.as_str()));
+            let inline = if is_label { "" } else { inline };
+            place_in(inline, true).or_else(|| {
+                lines[i + 1..]
+                    .iter()
+                    .take(2)
+                    .take_while(|next| label_starts(&fold_label_text(next), "").is_empty())
+                    .find_map(|next| place_in(next, false))
+            })
+        });
+        if let Some(value) = value {
+            push(key, value, false);
+        }
+    }
+}
+
+/// Rows naming two dates side by side ("Date of Expiry   Date of Issue") over a row with two dates: each
+/// date goes to the label above it, in order. `push_labelled` can't read these, since a second label on the
+/// row hides the row below. Never verified.
+fn push_paired_dates(text: &str, push: &mut impl FnMut(&str, String, bool)) {
+    let lines: Vec<&str> = text.lines().collect();
+    for pair in lines.windows(2) {
+        // A header row holds labels only; a row with its own dates is read label by label.
+        if !all_dates(pair[0]).is_empty() {
+            continue;
+        }
+        let folded = fold_label_text(pair[0]);
+        let mut found: Vec<(usize, &str)> = Vec::new();
+        for (key, labels) in LABELS
+            .iter()
+            .filter(|(k, _)| k.ends_with("date") || *k == "date_of_birth")
+        {
+            if let Some(p) = labels
+                .iter()
+                .filter_map(|l| label_positions(&folded, l).next())
+                .min()
+            {
+                found.push((p, key));
+            }
+        }
+        if found.len() < 2 {
+            continue;
+        }
+        found.sort();
+        if has_field_label(pair[1]) {
+            continue; // labels repeated beside their values: push_labelled reads those
+        }
+        let dates = all_dates(pair[1]);
+        if dates.len() == found.len() {
+            for ((_, key), date) in found.into_iter().zip(dates) {
+                push(key, date, false);
+            }
+        }
+    }
+}
+
+/// Every date in a row, in order: numeric ("27/06/2023"), spaced ("09 MAR 2014") or compact ("09DEC2011").
+fn all_dates(row: &str) -> Vec<String> {
+    let words: Vec<&str> = row.split_whitespace().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < words.len() {
+        if let Some(d) = find_numeric_date(words[i]).or_else(|| compact_month_date(words[i])) {
+            out.push(d);
+            i += 1;
+        } else if let Some(d) = words
+            .get(i..i + 3)
+            .and_then(|w| find_spaced_month_date(&w.join(" ")))
+        {
+            out.push(d);
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Labels of name fields. Kept apart from `LABELS` for the same reason as places.
+const NAME_LABELS: [(&str, &[&str]); 2] = [
+    (
+        "surname",
+        &[
+            "surname",
+            "naam",
+            "nachname",
+            "apellidos",
+            "cognome",
+            "achternaam",
+        ],
+    ),
+    (
+        "given_names",
+        &[
+            "given names",
+            "voornamen",
+            "vornamen",
+            "prenom",
+            "nombre",
+            "prenoms",
+        ],
+    ),
+];
+
+/// A name in Latin letters after its label, or alone on the row below ("naam / surname" over "De Bruijn").
+/// Never verified.
+fn push_labelled_names(text: &str, push: &mut impl FnMut(&str, String, bool)) {
+    let lines: Vec<&str> = text.lines().collect();
+    let name_in = |s: &str| -> Option<String> {
+        let s = s.trim_matches(|c: char| c.is_whitespace() || ":.-/".contains(c));
+        let letter = |c: char| c.is_alphabetic() && (c as u32) < 0x250;
+        (s.chars().filter(|&c| letter(c)).count() >= 2
+            && s.starts_with(|c: char| letter(c) && c.is_uppercase())
+            && s.chars().all(|c| letter(c) || " '-".contains(c)))
+        .then(|| s.to_string())
+    };
+    // Whole words only: "naam" must not match the end of "Voornaam".
+    let word_positions = |folded: &str, label: &str| -> Vec<usize> {
+        folded
+            .match_indices(label)
+            .map(|(p, _)| p)
+            .filter(|&p| {
+                let before = folded[..p].chars().next_back();
+                let after = folded[p + label.len()..].chars().next();
+                !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+            })
+            .collect()
+    };
+    for (key, labels) in NAME_LABELS {
+        let value = lines.iter().enumerate().find_map(|(i, line)| {
+            let folded = fold_label_text(line);
+            let end = labels
+                .iter()
+                .flat_map(|l| word_positions(&folded, l).into_iter().map(move |p| p + l.len()))
+                .max()?;
+            // Only when the row is just the label (and its translation): otherwise the next row may
+            // belong to a label beside it.
+            let rest = folded[end..].trim();
+            if !rest.is_empty() && !rest.starts_with([':', '：']) {
+                return None;
+            }
+            // Up to the next field's label: "Surname: DOE Given Names: JANE".
+            let stop = NAME_LABELS
+                .iter()
+                .filter(|(k, _)| *k != key)
+                .chain(LABELS.iter())
+                .chain(PLACE_LABELS.iter())
+                .flat_map(|(_, labels)| labels.iter())
+                .flat_map(|l| word_positions(&folded, l))
+                .filter(|&p| p >= end)
+                .min()
+                .unwrap_or(folded.len());
+            let inline = &line[unfolded_offset(line, &folded, end)..unfolded_offset(line, &folded, stop)];
+            name_in(inline).or_else(|| {
+                lines
+                    .get(i + 1)
+                    .filter(|next| !has_field_label(next))
+                    .and_then(|next| name_in(next))
+            })
+        });
+        if let Some(value) = value {
+            push(key, value, false);
+        }
+    }
+}
+
+/// Sex after its label or on the row below: "Sex : M", "V/F", "女/F". Only a single clear answer.
+fn push_sex(text: &str, push: &mut impl FnMut(&str, String, bool)) {
+    const SEX_LABELS: &[&str] = &["sex", "geslacht", "geschlecht", "sexe", "sexo", "sesso", "性别"];
+    let lines: Vec<&str> = text.lines().collect();
+    let sex_in = |s: &str| -> Option<&'static str> {
+        // "M / F" is one marker: join the slash before taking the first word.
+        let joined = s.replace(" / ", "/").replace("/ ", "/").replace(" /", "/");
+        let word = joined.split_whitespace().next()?;
+        let mut found: Vec<&str> = word
+            .split(['/', '／'])
+            .filter_map(|p| match p.trim_matches(|c: char| ":：".contains(c)) {
+                "M" | "男" => Some("M"),
+                "F" | "女" => Some("F"),
+                "X" => Some("X"),
+                _ => None,
+            })
+            .collect();
+        found.dedup();
+        (found.len() == 1).then(|| found[0])
+    };
+    let value = lines.iter().enumerate().find_map(|(i, line)| {
+        let folded = fold_label_text(line);
+        let end = SEX_LABELS
+            .iter()
+            .flat_map(|l| label_positions(&folded, l).map(move |p| p + l.len()))
+            .max()?;
+        let inline = &line[unfolded_offset(line, &folded, end)..];
+        let inline = inline.trim_start_matches(|c: char| c.is_whitespace() || ":：".contains(c));
+        sex_in(inline).or_else(|| lines.get(i + 1).and_then(|next| sex_in(next)))
+    });
+    if let Some(value) = value {
+        push("sex", value.into(), false);
+    }
+}
+
+/// Visa category and number of entries, printed after their labels: "CATEGORY L ENTRIES M(多)".
+fn push_visa_fields(text: &str, push: &mut impl FnMut(&str, String, bool)) {
+    let after = |labels: &[&str]| -> Option<String> {
+        text.lines().find_map(|line| {
+            let compact: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
+            let folded = fold_label_text(&compact);
+            let end = labels
+                .iter()
+                .find_map(|l| label_positions(&folded, l).next().map(|p| p + l.len()))?;
+            let word = compact
+                .get(end..)?
+                .trim_start_matches(|c: char| c.is_whitespace() || ":：".contains(c))
+                .split_whitespace()
+                .next()?;
+            let code: String = word.chars().take_while(char::is_ascii_alphanumeric).collect();
+            (1..=3).contains(&code.len()).then(|| code.to_uppercase())
+        })
+    };
+    if let Some(category) = after(&["category", "签证种类"]) {
+        push("visa_type", category, false);
+    }
+    if let Some(entries) = after(&["entries", "次 数", "次数"]) {
+        push("entries", entries, false);
+    }
+}
+
+/// An Emirates ID number, `784-YYYY-NNNNNNN-C`; verified when its Luhn check digit holds.
+fn find_emirates_id(text: &str) -> Option<(String, bool)> {
+    // Of several OCR passes, prefer a reading whose check digit holds.
+    let candidates: Vec<(String, bool)> = text
+        .split_whitespace()
+        .filter_map(|w| {
+            let parts: Vec<&str> = w.split('-').collect();
+            let shape = [3, 4, 7, 1];
+            let ok = parts.len() == 4
+                && parts[0] == "784"
+                && parts
+                    .iter()
+                    .zip(shape)
+                    .all(|(p, n)| p.len() == n && p.chars().all(|c| c.is_ascii_digit()));
+            ok.then(|| {
+                let digits: String = parts.concat();
+                let verified = luhn_valid(&digits);
+                (w.to_string(), verified)
+            })
+        })
+        .collect();
+    candidates.iter().find(|c| c.1).or(candidates.first()).cloned()
+}
+
+/// The European Health Insurance Card numbers its fields the same in every language: 3 surname,
+/// 4 given names, 5 date of birth, 6 personal number, 7 institution, 8 card number, 9 expiry. Each label
+/// row (a tag starting the row, or several) has its values on the row below. Never verified.
+fn push_ehic_fields(text: &str, push: &mut impl FnMut(&str, String, bool)) {
+    let lines: Vec<&str> = text.lines().collect();
+    // Tags on a row: "3. Name", "Vornamen 5. Geburtsdatum", "6 Numéro … 7 Numéro …".
+    let tags = |line: &str| -> Vec<u8> {
+        line.split_whitespace()
+            .filter_map(|w| w.trim_end_matches('.').parse::<u8>().ok())
+            .filter(|n| (3..=9).contains(n))
+            .collect()
+    };
+    let has_label_word = |line: &str| line.chars().any(|c| c.is_alphabetic() && c.is_lowercase());
+    let mut surname = None;
+    let mut given = None;
+    for (i, line) in lines.iter().enumerate() {
+        let Some(next) = lines.get(i + 1) else { break };
+        let folded = fold_label_text(line);
+        let row_tags = tags(line);
+        // Rows of labels have lowercase words; value rows are capitals and digits.
+        if !has_label_word(line) || has_label_word(next) && !next.contains(" - ") {
+            continue;
+        }
+        // The name up to a value beside it (a date): "DE LA CRUZ", "ERIKA 12/08/1964".
+        let first_word = |s: &str| {
+            let name = s.split(|c: char| c.is_ascii_digit()).next().unwrap_or("").trim();
+            (name.chars().filter(|c| c.is_alphabetic()).count() >= 2
+                && name
+                    .chars()
+                    .all(|c| (c.is_alphabetic() && !c.is_lowercase()) || " '-".contains(c)))
+            .then(|| name.to_string())
+        };
+        if row_tags.first() == Some(&3) {
+            surname = surname.or_else(|| first_word(next));
+        }
+        if row_tags.first() == Some(&4) || folded.contains("vornamen") || folded.contains("prenom") {
+            given = given.or_else(|| first_word(next));
+        }
+        if row_tags.contains(&6) {
+            // After a date of birth on the same row (tag 5 first), or first on the row.
+            let rest = match row_tags.first() {
+                Some(5) => next.split_once(char::is_whitespace).map_or("", |(_, r)| r),
+                _ => next,
+            };
+            let number: String = if row_tags.contains(&7) {
+                // Field 7 shares the row: the member number comes before the institution's number
+                // and name ("A123456789 106415300 - AOK MUSTER"); one number alone is the institution's.
+                let before = rest
+                    .split(" - ")
+                    .next()
+                    .unwrap_or(rest)
+                    .trim_end_matches(['-', ' ']);
+                let words: Vec<&str> = before.split_whitespace().collect();
+                if words.len() >= 2 {
+                    words[0].to_string()
+                } else {
+                    String::new()
+                }
+            } else {
+                // One identifier ("A123456789"), or digits in groups ("2 45 12 75 033 057 23").
+                let words: Vec<&str> = rest.split_whitespace().collect();
+                match words.first() {
+                    Some(w) if w.chars().any(|c| c.is_ascii_alphabetic()) => w.to_string(),
+                    _ => words
+                        .iter()
+                        .take_while(|w| w.chars().all(|c| c.is_ascii_digit()))
+                        .copied()
+                        .collect(),
+                }
+            };
+            if number.len() >= 5 && number.chars().any(|c| c.is_ascii_digit()) {
+                push("member_number", number, false);
+            }
+        }
+        if row_tags.contains(&7) {
+            if let Some((_, insurer)) = next.split_once(" - ").or_else(|| next.split_once("- ")) {
+                let insurer = insurer.trim();
+                if insurer.chars().any(char::is_alphabetic) {
+                    push("insurer", insurer.to_string(), false);
+                }
+            }
+        }
+    }
+    if let (Some(given), Some(surname)) = (given, surname) {
+        push("insured_name", format!("{given} {surname}"), false);
+    }
+}
+
+/// Driving licences in the EU/EEA and UK layout print no words, only field numbers: `3.` date (and
+/// place) of birth, `4a.` date of issue, `4b.` date of expiry, `5.` licence number. A tag counts when it
+/// ends in a dot or starts the line; its value runs to the next tag. Never verified.
+fn push_numbered_licence_fields(text: &str, push: &mut impl FnMut(&str, String, bool)) {
+    let is_tag = |w: &str| {
+        let t = w.trim_end_matches('.');
+        (1..=2).contains(&t.len())
+            && t.starts_with(|c: char| c.is_ascii_digit())
+            && t.chars().skip(1).all(|c| ('a'..='d').contains(&c))
+    };
+    for line in text.lines() {
+        let line = line.to_lowercase();
+        let words: Vec<&str> = line.split_whitespace().collect();
+        for (i, word) in words.iter().enumerate() {
+            if !is_tag(word) || !(word.ends_with('.') || i == 0) {
+                continue;
+            }
+            let value: Vec<&str> = words[i + 1..]
+                .iter()
+                .take_while(|w| !(is_tag(w) && w.ends_with('.')))
+                .copied()
+                .collect();
+            let value = value.join(" ");
+            match word.trim_end_matches('.') {
+                "3" => push("date_of_birth", find_date(&value).unwrap_or_default(), false),
+                "4a" => push("issue_date", find_date(&value).unwrap_or_default(), false),
+                "4b" => push("expiry_date", find_date(&value).unwrap_or_default(), false),
+                "5" => push(
+                    "document_number",
+                    find_labelled_number(&value).unwrap_or_default(),
+                    false,
+                ),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// First `D[D] sep M[M] sep YYYY` date (sep: - . / or space, or the `|` OCR makes of a slash), as ISO. Day first unless the
+/// second number can only be a day (e.g. US 10/15/2027). Impossible dates are skipped.
+/// Falls back to a date with a month name (`find_month_name_date`).
+fn find_date(s: &str) -> Option<String> {
+    find_numeric_date(s).or_else(|| find_month_name_date(s))
+}
+
+/// `D[D] MON YYYY` with an English month abbreviation, as on passports: "27 MAY 1993". The month may
+/// follow its number and a slash ("12 10月/OCT 2022" on Chinese passports, which OCR also reads as
+/// "10F/OCT"), and OCR may read its O as a zero ("0CT"). Case is ignored.
+fn find_month_name_date(s: &str) -> Option<String> {
+    find_spaced_month_date(s).or_else(|| s.split_whitespace().find_map(compact_month_date))
+}
+
+/// English month number for a name or its abbreviation ("oct", "sept", "october"), ignoring case and a
+/// final dot; OCR's zero for O is read as O. Not any word that starts like one ("marchand").
+fn month_number(word: &str) -> Option<u8> {
+    const MONTHS: [&str; 12] = [
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+    ];
+    let name: String = word
+        .trim_end_matches('.')
+        .chars()
+        .map(|c| if c == '0' { 'o' } else { c.to_ascii_lowercase() })
+        .collect();
+    MONTHS
+        .iter()
+        .position(|m| *m == name || (name.len() >= 3 && name.len() <= 4 && m.starts_with(&name)))
+        .map(|i| i as u8 + 1)
+}
+
+/// `DDMONYYYY` in one word, as on Chinese visas: "09DEC2011".
+fn compact_month_date(word: &str) -> Option<String> {
+    let w = word.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+    let day_len = w.chars().take_while(char::is_ascii_digit).count();
+    let rest = &w[day_len..];
+    let name_len = rest.chars().take_while(char::is_ascii_alphabetic).count();
+    let (name, year) = rest.split_at(name_len);
+    if !(1..=2).contains(&day_len)
+        || name_len != 3
+        || year.len() != 4
+        || !year.chars().all(|c| c.is_ascii_digit())
+    {
+        return None;
+    }
+    Date::new(
+        year.parse().ok()?,
+        month_number(name)?,
+        w[..day_len].parse().ok()?,
+    )
+    .map(|d| d.to_string())
+}
+
+fn find_spaced_month_date(s: &str) -> Option<String> {
+    let words: Vec<&str> = s.split_whitespace().collect();
+    words.windows(3).find_map(|w| {
+        // A label's colon may be stuck to the day ("Date of issue:03", "签发日期：03").
+        let day = w[0].rsplit(|c: char| !c.is_ascii_digit()).next()?;
+        let day: u8 = day.parse().ok().filter(|_| (1..=2).contains(&day.len()))?;
+        let month = month_number(w[1].rsplit(['/', '／']).next()?)?;
+        let year = w[2].trim_end_matches(|c: char| !c.is_ascii_digit());
+        let year: i32 = year.parse().ok().filter(|_| year.len() == 4)?;
+        Date::new(year, month, day).map(|d| d.to_string())
+    })
+}
+
+fn find_numeric_date(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let digits = |i: usize| {
+        b.get(i..)
+            .map_or(0, |r| r.iter().take_while(|c| c.is_ascii_digit()).count())
+    };
+    let sep = |i: usize| b.get(i).is_some_and(|c| b"-./ |".contains(c));
+    let starts = (0..b.len()).filter(|&i| b[i].is_ascii_digit() && (i == 0 || !b[i - 1].is_ascii_digit()));
+    starts.into_iter().find_map(|i| {
+        let (n1, j) = (digits(i), i + digits(i));
+        let (n2, k) = (digits(j + 1), j + 1 + digits(j + 1));
+        if !(1..=2).contains(&n1) || !sep(j) || !(1..=2).contains(&n2) || !sep(k) || digits(k + 1) != 4 {
+            return None;
+        }
+        let (a, m): (u8, u8) = (s[i..j].parse().ok()?, s[j + 1..k].parse().ok()?);
+        let year: i32 = s[k + 1..k + 5].parse().ok()?;
+        let (day, month) = if m > 12 { (m, a) } else { (a, m) };
+        Date::new(year, month, day).map(|d| d.to_string())
+    })
+}
+
+/// First word with at least 5 letters/digits including a digit, e.g. "1234567" in "No. 1234567".
+/// A token that is only a date, day or year first: three groups of digits ("27/09/1997", "2027-09-26").
+fn is_whole_date(w: &str) -> bool {
+    let groups: Vec<&str> = w.split(['/', '-', '.']).collect();
+    groups.len() == 3
+        && groups
+            .iter()
+            .all(|g| !g.is_empty() && g.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// A slash or hyphen may join its parts ("9999999/A" on Abu Dhabi licences), but a date is not a number.
+fn find_labelled_number(s: &str) -> Option<String> {
+    s.split_whitespace()
+        .map(|w| w.trim_matches(|c: char| !c.is_ascii_alphanumeric()))
+        .find(|w| {
+            w.len() >= 5
+                && w.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '/' || c == '-')
+                && !w.contains("//")
+                && !w.contains("--")
+                && w.chars().any(|c| c.is_ascii_digit())
+                && !is_whole_date(w)
+        })
+        .map(str::to_uppercase)
+}
+
+/// First whole-token Chinese resident ID number (17 digits and a check digit or `X`) with a valid
+/// MOD 11-2 check character and a real birth date (digits 7..14, `YYYYMMDD`) not after `today`.
+/// Returns the number (with an uppercase `X`) and the birth date.
+fn find_cn_resident_id(text: &str, today: Date) -> Option<(String, Date)> {
+    let b = text.as_bytes();
+    let starts = (0..b.len()).filter(|&i| b[i].is_ascii_digit() && (i == 0 || !b[i - 1].is_ascii_digit()));
+    starts.into_iter().find_map(|i| {
+        let digits = b[i..].iter().take_while(|c| c.is_ascii_digit()).count();
+        let end = match digits {
+            18 => i + 18,
+            17 if matches!(b.get(i + 17), Some(b'X' | b'x')) => i + 18,
+            _ => return None,
+        };
+        // Whole tokens only: a checksum-valid stretch inside a longer run of letters and digits
+        // ("…1233X", "AB1101…") is not an ID number.
+        let inside_token =
+            (i > 0 && b[i - 1].is_ascii_alphanumeric()) || b.get(end).is_some_and(u8::is_ascii_alphanumeric);
+        if inside_token {
+            return None;
+        }
+        let number = text[i..end].to_ascii_uppercase();
+        if !cn_resident_id_valid(&number) {
+            return None;
+        }
+        let birth = Date::new(
+            number[6..10].parse().ok()?,
+            number[10..12].parse().ok()?,
+            number[12..14].parse().ok()?,
+        )?;
+        (birth <= today).then_some((number, birth))
+    })
+}
+
+/// Labels printed on Chinese documents. A name never runs into one of them.
+const CN_LABELS: &[&str] = &[
+    "性别",
+    "性別",
+    "民族",
+    "出生",
+    "住址",
+    "公民身份号码",
+    "国籍",
+    "签发机关",
+    "有效期限",
+];
+
+/// Common two-character Chinese surnames. Any other name takes its first character as the surname.
+const CN_COMPOUND_SURNAMES: &[&str] = &[
+    "欧阳", "司马", "上官", "诸葛", "东方", "皇甫", "尉迟", "公孙", "慕容", "长孙", "宇文", "司徒", "司空",
+    "夏侯", "轩辕", "令狐", "钟离", "独孤", "南宫", "西门", "端木", "百里", "呼延", "澹台", "公羊", "赫连",
+    "第五", "闻人", "申屠", "太史", "拓跋", "鲜于", "万俟", "濮阳", "左丘", "东郭", "梁丘", "乐正", "仲孙",
+];
+
+fn is_han(c: char) -> bool {
+    matches!(c, '\u{4E00}'..='\u{9FFF}' | '\u{3400}'..='\u{4DBF}' | '\u{20000}'..='\u{2EBEF}')
+}
+
+/// The name after a "姓名" label, on the same line or alone on the next. OCR may space out the characters
+/// and keep an English label ("姓名 Name 张 三"). Han characters only, with the middle dot of transliterated
+/// names (OCR reads it as one of several dots); two to twenty characters, ending before any other label.
+fn find_cn_name(text: &str) -> Option<String> {
+    let lines: Vec<String> = text
+        .lines()
+        .map(|l| {
+            l.chars()
+                .filter(|c| !c.is_whitespace())
+                .map(|c| {
+                    if matches!(c, '•' | '・' | '‧' | '∙' | '･') {
+                        '·'
+                    } else {
+                        c
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    let take = |s: &str| -> Option<String> {
+        let end = CN_LABELS
+            .iter()
+            .filter_map(|l| s.find(l))
+            .min()
+            .unwrap_or(s.len());
+        let name: String = s[..end].chars().take_while(|&c| is_han(c) || c == '·').collect();
+        let name = name.trim_matches('·');
+        (2..=20)
+            .contains(&name.chars().filter(|&c| is_han(c)).count())
+            .then(|| name.to_string())
+    };
+    lines.iter().enumerate().find_map(|(i, line)| {
+        let p = line.find("姓名")?;
+        let after = line[p + "姓名".len()..]
+            .trim_start_matches(|c: char| c.is_ascii_alphabetic() || matches!(c, ':' | '：' | '/'));
+        if !after.is_empty() {
+            return take(after);
+        }
+        // Alone on the next line: the whole line is the name.
+        let next = lines.get(i + 1)?;
+        take(next).filter(|name| name.chars().count() == next.chars().count())
+    })
+}
+
+/// Surname and given names of a Chinese name. A transliterated name with a middle dot ("买买提·艾力") has no
+/// surname to split off, so it is all given names.
+fn split_cn_name(name: &str) -> (Option<String>, String) {
+    if name.contains('·') {
+        return (None, name.to_string());
+    }
+    let surname_len = match CN_COMPOUND_SURNAMES.iter().find(|s| name.starts_with(*s)) {
+        Some(s) if name.chars().count() > 2 => s.chars().count(),
+        _ => 1,
+    };
+    let split = name
+        .char_indices()
+        .nth(surname_len)
+        .map_or(name.len(), |(i, _)| i);
+    (Some(name[..split].to_string()), name[split..].to_string())
+}
+
+/// `YYYY.MM.DD` at the start of `s` (not followed by another digit), and the rest of `s`.
+fn parse_dotted_date(s: &str) -> Option<(Date, &str)> {
+    let b = s.as_bytes();
+    let shape = b.len() >= 10
+        && b[4] == b'.'
+        && b[7] == b'.'
+        && [0, 1, 2, 3, 5, 6, 8, 9].iter().all(|&j| b[j].is_ascii_digit())
+        && !b.get(10).is_some_and(u8::is_ascii_digit);
+    if !shape {
+        return None;
+    }
+    let date = Date::new(
+        s[0..4].parse().ok()?,
+        s[5..7].parse().ok()?,
+        s[8..10].parse().ok()?,
+    )?;
+    Some((date, &s[10..]))
+}
+
+/// Validity period as printed on the back of a Chinese resident ID card:
+/// `YYYY.MM.DD-YYYY.MM.DD` (dash, en dash or em dash, optional spaces). The end may be text
+/// ("long-term"), in which case only the start is returned.
+fn find_validity_period(text: &str) -> Option<(Date, Option<Date>)> {
+    let b = text.as_bytes();
+    let starts = (0..b.len()).filter(|&i| b[i].is_ascii_digit() && (i == 0 || !b[i - 1].is_ascii_digit()));
+    starts.into_iter().find_map(|i| {
+        let (issue, rest) = parse_dotted_date(&text[i..])?;
+        let rest = rest.trim_start().strip_prefix(['-', '–', '—'])?.trim_start();
+        Some((issue, parse_dotted_date(rest).map(|(expiry, _)| expiry)))
+    })
+}
+
+fn find_iban(text: &str) -> Option<String> {
+    // Whole candidates only: an IBAN is either one word or a first group followed by
+    // groups of up to 4 characters. Never trim a failing number into a passing one.
+    for line in text.lines() {
+        let upper = line.to_uppercase();
+        let words: Vec<&str> = upper
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .collect();
+        for (i, word) in words.iter().enumerate() {
+            let b = word.as_bytes();
+            if b.len() < 4
+                || !b[..2].iter().all(u8::is_ascii_alphabetic)
+                || !b[2..4].iter().all(u8::is_ascii_digit)
+            {
+                continue;
+            }
+            let candidate = if word.len() > 4 {
+                word.to_string()
+            } else if let Some(expected) = iban_length(&word[..2]) {
+                // Known country: take whole groups up to the registry length. A group that would
+                // overshoot means the number is wrong, and it is never trimmed.
+                let mut candidate = String::new();
+                for w in std::iter::once(word).chain(&words[i + 1..]) {
+                    if candidate.len() >= expected || w.len() > 4 {
+                        break;
+                    }
+                    candidate.push_str(w);
+                }
+                candidate
+            } else {
+                // Unknown country: only the last group may be shorter than 4, so stop after it.
+                let mut full = true;
+                let groups = words[i + 1..].iter().take_while(|w| {
+                    let take = full && w.len() <= 4;
+                    full = w.len() == 4;
+                    take
+                });
+                std::iter::once(*word).chain(groups.copied()).collect()
+            };
+            if iban_valid(&candidate) {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn find_card_number(text: &str) -> Option<String> {
+    // Whole digit runs only (spaces/dashes between groups allowed): trimming digits off a
+    // number that fails Luhn could otherwise produce a different number that passes.
+    text.split(|c: char| !(c.is_ascii_digit() || c == ' ' || c == '-'))
+        .flat_map(|run| run.split("  "))
+        .map(|run| normalize(FieldKind::CardNumber, run))
+        .find(|n| (12..=19).contains(&n.len()) && luhn_valid(n))
+}
+
+fn find_month_year(text: &str) -> Option<String> {
+    let b = text.as_bytes();
+    (0..b.len().saturating_sub(4)).find_map(|i| {
+        let w = &b[i..i + 5];
+        if w[2] != b'/' || ![0, 1, 3, 4].iter().all(|&j| w[j].is_ascii_digit()) {
+            return None;
+        }
+        let month = (w[0] - b'0') * 10 + (w[1] - b'0');
+        // Avoid matching inside full dates like 01/02/2030.
+        let part_of_date = |c: &u8| c.is_ascii_digit() || *c == b'/';
+        let embedded = b.get(i + 5).is_some_and(part_of_date) || (i > 0 && part_of_date(&b[i - 1]));
+        ((1..=12).contains(&month) && !embedded).then(|| String::from_utf8_lossy(w).into_owned())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn today() -> Date {
+        Date::new(2026, 1, 1).unwrap()
+    }
+
+    /// The data page of a Chinese passport as the app's two OCR passes read it (synthetic values): the
+    /// Latin pass garbles the Chinese, the Chinese pass reads it.
+    #[test]
+    fn chinese_passport_issue_date_and_places() {
+        let latin = "I HB A / Place of birth H 1H /Date of issue\n\
+                     LA/HANGZHOU 03 04F/APR 2021\n\
+                     & Ju /Place of issue F1 3291 / Date of expiry\n\
+                     Ãą5F 02 04Л/AРR 2031 1234567890\n\
+                     BERLIN\n\
+                     E R U X / Authority";
+        let chinese = "出生地点／Place of birth 签发日期/Date of issue\n\
+                       杭州/HANGZHOU 03 4月/APR 2021\n\
+                       签发地点/Place of issuc 有效期至/Date ofexpiry\n\
+                       柏林 02 4月/APR 2031 1234567890\n\
+                       BERLIN\n\
+                       签发机关/Authority";
+        for ocr in [latin, chinese, &format!("{latin}\n{chinese}")] {
+            let s = suggest_fields(DocumentType::Passport, ocr, today());
+            let get = |k: &str| s.iter().find(|x| x.key == k).map(|x| x.value.clone());
+            assert_eq!(get("issue_date").as_deref(), Some("2021-04-03"), "{ocr}");
+            assert_eq!(get("place_of_birth").as_deref(), Some("HANGZHOU"), "{ocr}");
+            assert_eq!(get("place_of_issue").as_deref(), Some("BERLIN"), "{ocr}");
+        }
+    }
+
+    #[test]
+    fn place_on_the_label_row_and_authority_boundary() {
+        let s = suggest_fields(
+            DocumentType::Passport,
+            "Place of birth: Hangzhou\nPlace of issue: Berlin Date of issue 03 APR 2021",
+            today(),
+        );
+        let get = |k: &str| s.iter().find(|x| x.key == k).map(|x| x.value.clone());
+        assert_eq!(get("place_of_birth").as_deref(), Some("Hangzhou"));
+        assert_eq!(get("place_of_issue").as_deref(), Some("Berlin"));
+        assert_eq!(get("issue_date").as_deref(), Some("2021-04-03"));
+
+        let s = suggest_fields(
+            DocumentType::Passport,
+            "出生地点/Place of birth: Montréal\n签发地点/Place of issue\nMÜNCHEN",
+            today(),
+        );
+        let get = |k: &str| s.iter().find(|x| x.key == k).map(|x| x.value.clone());
+        assert_eq!(get("place_of_birth").as_deref(), Some("Montréal"));
+        assert_eq!(get("place_of_issue").as_deref(), Some("MÜNCHEN"));
+
+        let s = suggest_fields(
+            DocumentType::Passport,
+            "签发地点/Place of issue\n柏林\n签发机关/AUTHORITY",
+            today(),
+        );
+        assert!(!s.iter().any(|x| x.key == "place_of_issue"), "{s:?}");
+    }
+
+    #[test]
+    fn review_edge_cases() {
+        let get = |t: DocumentType, ocr: &str, k: &str| {
+            suggest_fields(t, ocr, today())
+                .into_iter()
+                .find(|x| x.key == k)
+                .map(|x| x.value)
+        };
+        // An accented value after a full-width colon doesn't break the sex lookup.
+        assert_eq!(get(DocumentType::Passport, "Sex：Féminin", "sex"), None);
+        assert_eq!(
+            get(DocumentType::Passport, "Sexe：F", "sex").as_deref(),
+            Some("F")
+        );
+        // On a visa, "Passport No." is the holder's passport.
+        let visa = "Passport No. E12345678";
+        assert_eq!(
+            get(DocumentType::Visa, visa, "passport_number").as_deref(),
+            Some("E12345678")
+        );
+        assert_eq!(get(DocumentType::Visa, visa, "document_number"), None);
+        assert_eq!(
+            get(DocumentType::Passport, visa, "document_number").as_deref(),
+            Some("E12345678")
+        );
+        // Labels repeated beside their values win over the header's order.
+        let ocr = "Date of Birth   Expiry Date\nExpiry Date 15-10-2027   Date of Birth 01-02-1990";
+        assert_eq!(
+            get(DocumentType::DrivingLicence, ocr, "date_of_birth").as_deref(),
+            Some("1990-02-01")
+        );
+        // A blank surname: the next label is not its value.
+        assert_eq!(
+            get(DocumentType::Passport, "Surname\nGiven Names\nANNA", "surname"),
+            None
+        );
+        // An inline bilingual place.
+        assert_eq!(
+            get(
+                DocumentType::Passport,
+                "Place of birth: 上海/SHANGHAI",
+                "place_of_birth"
+            )
+            .as_deref(),
+            Some("SHANGHAI")
+        );
+        // A checksum-valid Emirates ID wins over a misread one from another OCR pass.
+        let id = "784-1990-1234567-1\n784-1990-1234567-6";
+        let valid = ["784-1990-1234567-1", "784-1990-1234567-6"]
+            .into_iter()
+            .find(|n| crate::validate::luhn_valid(&n.replace('-', "")))
+            .unwrap();
+        assert_eq!(
+            get(DocumentType::NationalId, id, "document_number").as_deref(),
+            Some(valid)
+        );
+        // A date beside its own label wins over pairing a following row.
+        let ocr = "Date of Birth 01-02-1990 Expiry Date 15-10-2027\n03-04-2000 05-06-2030";
+        assert_eq!(
+            get(DocumentType::DrivingLicence, ocr, "date_of_birth").as_deref(),
+            Some("1990-02-01")
+        );
+        // "naam" is not the end of "Voornaam".
+        let ocr = "Voornaam: ANNA\nAchternaam: DE VRIES";
+        assert_eq!(
+            get(DocumentType::Passport, ocr, "surname").as_deref(),
+            Some("DE VRIES")
+        );
+        let ocr = "Surname: DOE Given Names: JANE";
+        assert_eq!(
+            get(DocumentType::Passport, ocr, "surname").as_deref(),
+            Some("DOE")
+        );
+        assert_eq!(
+            get(DocumentType::Passport, ocr, "given_names").as_deref(),
+            Some("JANE")
+        );
+        assert_eq!(
+            get(
+                DocumentType::Passport,
+                "Place of birth: 上海/Shanghai",
+                "place_of_birth"
+            )
+            .as_deref(),
+            Some("Shanghai")
+        );
+        assert_eq!(get(DocumentType::Passport, "Sex: M / F", "sex"), None);
+        assert_eq!(
+            get(DocumentType::Visa, "Category: L", "visa_type").as_deref(),
+            Some("L")
+        );
+        assert_eq!(
+            get(DocumentType::Visa, "Entries： M", "entries").as_deref(),
+            Some("M")
+        );
+        let ehic = "6. Kennnummer 7. Kennnummer des Trägers\n106415300 - AOK MUSTER";
+        assert_eq!(get(DocumentType::InsuranceCard, ehic, "member_number"), None);
+        assert_eq!(
+            get(DocumentType::InsuranceCard, ehic, "insurer").as_deref(),
+            Some("AOK MUSTER")
+        );
+        let ehic = "6. Persönliche Kennnummer\nA123456789";
+        assert_eq!(
+            get(DocumentType::InsuranceCard, ehic, "member_number").as_deref(),
+            Some("A123456789")
+        );
+        // Multi-word EHIC names.
+        let ehic = "3 Nom\nDE LA CRUZ\n4 Prénom\nMARIA ELENA";
+        assert_eq!(
+            get(DocumentType::InsuranceCard, ehic, "insured_name").as_deref(),
+            Some("MARIA ELENA DE LA CRUZ")
+        );
+    }
+
+    #[test]
+    fn labelled_numbers_with_a_suffix_but_not_dates() {
+        assert_eq!(
+            find_labelled_number("No. 9999999/A").as_deref(),
+            Some("9999999/A")
+        );
+        assert_eq!(find_labelled_number("No. 27/09/1997"), None);
+        assert_eq!(find_labelled_number("No. 12-34567"), Some("12-34567".into()));
+        assert_eq!(
+            find_labelled_number("No. 2027-09-26 X1234567").as_deref(),
+            Some("X1234567")
+        );
+        assert_eq!(
+            find_labelled_number("No. AB12-03-2024").as_deref(),
+            Some("AB12-03-2024")
+        );
+    }
+
+    #[test]
+    fn month_name_dates() {
+        assert_eq!(find_date("27 MAY 1993").as_deref(), Some("1993-05-27"));
+        assert_eq!(find_date("12 10月/OCT 2022").as_deref(), Some("2022-10-12"));
+        assert_eq!(find_date("12 10F/0CT 2022").as_deref(), Some("2022-10-12"));
+        assert_eq!(find_date("1 September 2030").as_deref(), Some("2030-09-01"));
+        assert_eq!(find_date("31 FEB 2030"), None);
+        assert_eq!(
+            find_date("02 04Л/0СТ 2031"),
+            None,
+            "Cyrillic letters are not a month"
+        );
+        assert_eq!(find_date("MAY 1993"), None);
+        assert_eq!(find_date("12 MARCHAND 2022"), None);
+        assert_eq!(
+            find_date("Date of issue:03 APR 2021").as_deref(),
+            Some("2021-04-03")
+        );
+        assert_eq!(find_date("签发日期：03 APR 2021.").as_deref(), Some("2021-04-03"));
+        assert_eq!(find_date("3 Sept. 2024").as_deref(), Some("2024-09-03"));
+    }
+
+    #[test]
+    fn passport_suggestions_from_mrz() {
+        let ocr =
+            "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<\nL898902C36UTO7408122F1204159ZE184226B<<<<<10";
+        let s = suggest_fields(DocumentType::Passport, ocr, today());
+        let get = |k: &str| s.iter().find(|x| x.key == k).cloned().unwrap();
+        assert_eq!(get("document_number").value, "L898902C3");
+        assert!(get("document_number").verified);
+        assert!(!get("surname").verified);
+        assert_eq!(get("date_of_birth").value, "1974-08-12");
+        assert_eq!(get("expiry_date").value, "2012-04-15");
+        assert!(get("mrz").verified);
+    }
+
+    #[test]
+    fn bank_card_suggestions() {
+        let ocr = "SYNTHETIC BANK\n4111 1111 1111 1111\nVALID THRU 07/31\nIBAN DE89 3704 0044 0532 0130 00\n";
+        let s = suggest_fields(DocumentType::BankCard, ocr, today());
+        let get = |k: &str| s.iter().find(|x| x.key == k).cloned();
+        assert_eq!(get("card_number").unwrap().value, "4111111111111111");
+        assert_eq!(get("iban").unwrap().value, "DE89370400440532013000");
+        let exp = get("card_expiry").unwrap();
+        assert_eq!(exp.value, "07/31");
+        assert!(!exp.verified);
+    }
+
+    #[test]
+    fn iban_failing_checksum_is_not_trimmed_into_a_valid_one() {
+        assert_eq!(find_iban("DE893704004405320130001"), None);
+        assert_eq!(find_iban("IBAN DE89 3704 0044 0532 0130 001"), None);
+        assert_eq!(
+            find_iban("IBAN: DE89370400440532013000"),
+            Some("DE89370400440532013000".into())
+        );
+        assert_eq!(
+            find_iban("IBAN AT61 1904 3002 3457 3201 BIC BKAUATWW"),
+            Some("AT611904300234573201".into())
+        );
+        assert_eq!(
+            find_iban("IBAN AT61 1904 3002 3457 32 011 BIC"),
+            None,
+            "overshooting a group is not trimmed"
+        );
+        assert_eq!(
+            find_iban("iban de89 3704 0044 0532 0130 00 bic deutdeff"),
+            Some("DE89370400440532013000".into())
+        );
+    }
+
+    #[test]
+    fn card_number_failing_luhn_is_not_trimmed_into_a_valid_one() {
+        assert_eq!(find_card_number("4111111111111112"), None);
+        assert_eq!(
+            find_card_number("Card 4111-1111-1111-1111 exp"),
+            Some("4111111111111111".into())
+        );
+    }
+
+    #[test]
+    fn labelled_values_without_mrz() {
+        // Layout of a UAE driving licence front (synthetic values).
+        let ocr = "Driving License\nLicense No. 1234567\nName SAM SAMPLE\nDate of Birth 01-02-1990 xx\nIssue Date 16-10-2025\nzz Expiry Date 15-10-2027 yy\nPlace of Issue Abu Dhabi";
+        let s = suggest_fields(DocumentType::DrivingLicence, ocr, today());
+        let get = |k: &str| s.iter().find(|x| x.key == k).cloned().unwrap();
+        assert_eq!(get("document_number").value, "1234567");
+        assert_eq!(get("date_of_birth").value, "1990-02-01");
+        assert_eq!(get("issue_date").value, "2025-10-16");
+        assert_eq!(get("expiry_date").value, "2027-10-15");
+        assert!(
+            s.iter().all(|x| !x.verified),
+            "labelled values have no check digits"
+        );
+    }
+
+    #[test]
+    fn labelled_value_on_the_next_line_and_month_first_dates() {
+        // Dutch permit front: labels in one row, values in the row below.
+        let ocr = "GESLACHT/SEX NAT./NAT. GEBOORTEDATUM/DATE OF BIRTH\nM/M UTO 27 05 1993\nVERV. VOOR/CARD EXPIRY\n23 11 2028";
+        let s = suggest_fields(DocumentType::ResidencePermit, ocr, today());
+        let get = |k: &str| s.iter().find(|x| x.key == k).map(|x| x.value.clone());
+        assert_eq!(get("date_of_birth").as_deref(), Some("1993-05-27"));
+        assert_eq!(get("expiry_date").as_deref(), Some("2028-11-23"));
+        // A second number above 12 can only be the day.
+        let us = suggest_fields(DocumentType::DrivingLicence, "Expiry Date 10/15/2027", today());
+        assert_eq!(us[0].value, "2027-10-15");
+        // Impossible dates are never suggested.
+        assert!(suggest_fields(DocumentType::DrivingLicence, "Expiry Date 31-02-2027", today()).is_empty());
+    }
+
+    #[test]
+    fn labelled_values_stop_at_another_label() {
+        // Unreadable value: neither the next line's nor the same line's other field is taken.
+        let s = suggest_fields(
+            DocumentType::DrivingLicence,
+            "Date of Birth unreadable\nIssue Date 16-10-2025",
+            today(),
+        );
+        assert_eq!(
+            s.iter().map(|x| x.key.as_str()).collect::<Vec<_>>(),
+            ["issue_date"]
+        );
+        let s = suggest_fields(
+            DocumentType::DrivingLicence,
+            "Date of Birth ?? Expiry Date 15-10-2027",
+            today(),
+        );
+        assert_eq!(
+            s.iter().map(|x| x.key.as_str()).collect::<Vec<_>>(),
+            ["expiry_date"]
+        );
+    }
+
+    #[test]
+    fn several_labels_in_a_row_pair_only_with_as_many_dates() {
+        // OCR rows are joined left to right, so two labels over two dates pair up in order.
+        let s = suggest_fields(
+            DocumentType::DrivingLicence,
+            "Date of Birth   Expiry Date\n01-02-1990   15-10-2027",
+            today(),
+        );
+        let get = |k: &str| s.iter().find(|x| x.key == k).map(|x| x.value.clone());
+        assert_eq!(get("date_of_birth").as_deref(), Some("1990-02-01"));
+        assert_eq!(get("expiry_date").as_deref(), Some("2027-10-15"));
+        // One date under two labels: which column it sits in is unknown.
+        let s = suggest_fields(
+            DocumentType::DrivingLicence,
+            "Date of Birth   Expiry Date\n15-10-2027",
+            today(),
+        );
+        assert!(s.is_empty(), "ambiguous columns: {s:?}");
+    }
+
+    #[test]
+    fn labels_in_two_languages_for_one_field() {
+        let s = suggest_fields(
+            DocumentType::ResidencePermit,
+            "GEBOORTEDATUM/DATE OF BIRTH 27 05 1993",
+            today(),
+        );
+        assert_eq!(s[0].key, "date_of_birth");
+        assert_eq!(s[0].value, "1993-05-27");
+    }
+
+    #[test]
+    fn mrz_values_win_over_labels() {
+        let ocr = "Date of Birth 01/01/1980\nIssuing Date 02/03/2020\nI<UTOD231458907<<<<<<<<<<<<<<<\n7408122F1204159UTO<<<<<<<<<<<6\nERIKSSON<<ANNA<MARIA<<<<<<<<<<";
+        let s = suggest_fields(DocumentType::NationalId, ocr, today());
+        let get = |k: &str| s.iter().find(|x| x.key == k).cloned().unwrap();
+        assert_eq!(get("date_of_birth").value, "1974-08-12");
+        assert!(get("date_of_birth").verified);
+        assert_eq!(get("issue_date").value, "2020-03-02", "fills what the MRZ lacks");
+    }
+
+    #[test]
+    fn labels_in_other_languages_and_without_accents() {
+        let get = |ocr: &str, key: &str| {
+            suggest_fields(DocumentType::InsuranceCard, ocr, today())
+                .into_iter()
+                .find(|x| x.key == key)
+                .map(|x| x.value)
+        };
+        for (ocr, key, value) in [
+            ("Geburtsdatum 12.08.1964", "date_of_birth", "1964-08-12"),
+            ("Gültig bis 31.12.2027", "expiry_date", "2027-12-31"),
+            ("GULTIG BIS 31.12.2027", "expiry_date", "2027-12-31"),
+            ("Date de naissance 12/08/1964", "date_of_birth", "1964-08-12"),
+            ("Date d’expiration 31/12/2027", "expiry_date", "2027-12-31"),
+            ("Fecha de caducidad 31-12-2027", "expiry_date", "2027-12-31"),
+            ("Válido hasta 31 12 2027", "expiry_date", "2027-12-31"),
+            ("Data di nascita 12.08.1964", "date_of_birth", "1964-08-12"),
+            ("Scadenza 31.12.2027", "expiry_date", "2027-12-31"),
+            ("Geldig tot 31-12-2027", "expiry_date", "2027-12-31"),
+            ("Data de validade 31/12/2027", "expiry_date", "2027-12-31"),
+            ("Data de validade 31/12|2027", "expiry_date", "2027-12-31"),
+            ("Data de nascimento 12/08/1964", "date_of_birth", "1964-08-12"),
+            ("DOB 08/31/1990", "date_of_birth", "1990-08-31"),
+            ("EXP 08/31/2029", "expiry_date", "2029-08-31"),
+        ] {
+            assert_eq!(get(ocr, key).as_deref(), Some(value), "{ocr}");
+        }
+        // Short labels are whole words only.
+        assert_eq!(get("Expedition 31.12.2027", "expiry_date"), None);
+        assert_eq!(get("Permission 31.12.2027", "issue_date"), None);
+    }
+
+    #[test]
+    fn numbered_fields_of_an_eu_driving_licence() {
+        let ocr = "FÜHRERSCHEIN\n1. MUSTERMANN\n2. ERIKA\n3. 12.08.1964 BERLIN\n4a. 22.01.2014 4c. LANDRATSAMT\n4b. 21.01.2029\n5. B072RRE2I55\n9. B";
+        let s = suggest_fields(DocumentType::DrivingLicence, ocr, today());
+        let get = |k: &str| s.iter().find(|x| x.key == k).map(|x| x.value.clone());
+        assert_eq!(get("date_of_birth").as_deref(), Some("1964-08-12"));
+        assert_eq!(get("issue_date").as_deref(), Some("2014-01-22"));
+        assert_eq!(get("expiry_date").as_deref(), Some("2029-01-21"));
+        assert_eq!(get("document_number").as_deref(), Some("B072RRE2I55"));
+        assert!(s.iter().all(|x| !x.verified));
+
+        // A bare number inside other text is not a field tag, and other documents have no such fields.
+        let s = suggest_fields(
+            DocumentType::DrivingLicence,
+            "Main Street 5 12345 Utopia City",
+            today(),
+        );
+        assert!(s.is_empty(), "{s:?}");
+        let s = suggest_fields(DocumentType::Other, "4b. 21.01.2029\n5. B072RRE2I55", today());
+        assert!(s.is_empty(), "{s:?}");
+    }
+
+    #[test]
+    fn nothing_for_irrelevant_text() {
+        assert!(suggest_fields(DocumentType::BankCard, "hello 12/31/2030", today()).is_empty());
+        assert!(suggest_fields(DocumentType::BirthCertificate, "P<UTO", today()).is_empty());
+    }
+
+    /// Synthetic resident ID number: region 110101, the given birth date and sequence, plus
+    /// the computed MOD 11-2 check character.
+    fn cn_id(birth: &str, sequence: &str) -> String {
+        let body = format!("110101{birth}{sequence}");
+        let weights = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
+        let sum: u32 = body
+            .bytes()
+            .zip(weights)
+            .map(|(c, w)| u32::from(c - b'0') * w)
+            .sum();
+        let check = b"10X98765432"[(sum % 11) as usize] as char;
+        format!("{body}{check}")
+    }
+
+    #[test]
+    fn cn_resident_id_front() {
+        let id = cn_id("19900307", "123");
+        assert_eq!(id, "110101199003071233");
+        let ocr = format!("SAMPLE NAME\n1990 3 7\n{id}\n");
+        let s = suggest_fields(DocumentType::NationalId, &ocr, today());
+        let get = |k: &str| s.iter().find(|x| x.key == k).cloned().unwrap();
+        assert_eq!(get("document_number").value, id);
+        assert!(get("document_number").verified);
+        assert_eq!(get("date_of_birth").value, "1990-03-07");
+        assert!(get("date_of_birth").verified);
+        assert_eq!(get("sex").value, "M");
+        assert!(get("sex").verified);
+
+        // Even 17th digit; lowercase check `x` is suggested uppercase.
+        let id = cn_id("19900307", "168");
+        assert_eq!(id, "11010119900307168X");
+        let s = suggest_fields(DocumentType::NationalId, &id.to_lowercase(), today());
+        let get = |k: &str| s.iter().find(|x| x.key == k).cloned().unwrap();
+        assert_eq!(get("document_number").value, "11010119900307168X");
+        assert_eq!(get("sex").value, "F");
+    }
+
+    #[test]
+    fn cn_resident_id_rejections() {
+        let id = cn_id("19900307", "123");
+        let none = |ocr: &str| {
+            let s = suggest_fields(DocumentType::NationalId, ocr, today());
+            assert!(s.iter().all(|x| x.key != "document_number"), "{ocr}: {s:?}");
+        };
+        none("110101199003071234"); // wrong check digit
+        none(&format!("9{id}")); // part of a longer digit run
+        none(&format!("{id}5"));
+        none(&format!("{}X5", &id[..17]));
+        none(&format!("{id}X")); // a longer token whose first 18 characters pass the checksum
+        none(&format!("{id}A"));
+        none(&format!("AB{id}"));
+        none(&format!("x{id}"));
+        none(&cn_id("19900230", "123")); // 30 February
+        none(&cn_id("20270101", "123")); // born after today
+        assert!(find_cn_resident_id(&format!("No. {id}."), today()).is_some());
+        // Only for national ID cards.
+        let s = suggest_fields(DocumentType::DrivingLicence, &id, today());
+        assert!(s.is_empty(), "{s:?}");
+    }
+
+    #[test]
+    fn cn_names() {
+        let id = cn_id("19900307", "123");
+        let names = |ocr: &str| {
+            let s = suggest_fields(DocumentType::NationalId, ocr, today());
+            let get = |k: &str| {
+                s.iter()
+                    .find(|x| x.key == k)
+                    .map(|x| (x.value.clone(), x.verified))
+            };
+            (get("surname"), get("given_names"))
+        };
+        let some = |v: &str| Some((v.to_string(), false));
+
+        assert_eq!(
+            names(&format!("姓名 张三\n性别 男 民族 汉\n公民身份号码 {id}")),
+            (some("张"), some("三"))
+        );
+        assert_eq!(names("姓 名 王 小 明"), (some("王"), some("小明")));
+        assert_eq!(names("姓名：欧阳娜娜"), (some("欧阳"), some("娜娜")));
+        assert_eq!(
+            names("姓名 欧阳"),
+            (some("欧"), some("阳")),
+            "a two-character name has a one-character surname"
+        );
+        assert_eq!(names("姓名 Name 李四"), (some("李"), some("四")));
+        assert_eq!(names("姓名\n赵六\n性别 女"), (some("赵"), some("六")));
+        assert_eq!(names("姓名 买买提•艾力"), (None, some("买买提·艾力")));
+        assert_eq!(
+            names("姓名 张三性别男"),
+            (some("张"), some("三")),
+            "stops at the next label"
+        );
+
+        assert_eq!(names("姓名\n性别 男"), (None, None), "a label is not a name");
+        assert_eq!(names("姓名 张"), (None, None), "too short");
+        assert_eq!(names("姓名\nZHANG SAN"), (None, None));
+        assert_eq!(names("张三"), (None, None), "no label");
+
+        // MRZ names win.
+        let s = suggest_fields(DocumentType::Passport, "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<\nL898902C36UTO7408122F1204159ZE184226B<<<<<10\n姓名 张三", today());
+        assert_eq!(s.iter().find(|x| x.key == "surname").unwrap().value, "ERIKSSON");
+    }
+
+    #[test]
+    fn cn_validity_period() {
+        let s = suggest_fields(DocumentType::NationalId, "2016.03.07-2036.03.07", today());
+        let get = |k: &str| s.iter().find(|x| x.key == k).cloned().unwrap();
+        assert_eq!(get("issue_date").value, "2016-03-07");
+        assert_eq!(get("expiry_date").value, "2036-03-07");
+        assert!(s.iter().all(|x| !x.verified));
+
+        for ocr in [
+            "2016.03.07 – 2036.03.07",
+            "x 2016.03.07—2036.03.07 y",
+            "2016.03.07 -2036.03.07",
+        ] {
+            assert_eq!(
+                find_validity_period(ocr),
+                Some((Date::new(2016, 3, 7).unwrap(), Date::new(2036, 3, 7))),
+                "{ocr}"
+            );
+        }
+        // Long-term card: the end is text.
+        let s = suggest_fields(DocumentType::NationalId, "2016.03.07-Long-term", today());
+        assert_eq!(s.len(), 1);
+        assert_eq!(
+            (s[0].key.as_str(), s[0].value.as_str()),
+            ("issue_date", "2016-03-07")
+        );
+        // No separator, impossible dates, or a longer digit run: nothing.
+        assert_eq!(find_validity_period("2016.03.07 2036.03.07"), None);
+        assert_eq!(find_validity_period("2016.02.30-2036.02.28"), None);
+        assert_eq!(find_validity_period("12016.03.07-2036.03.07"), None);
+        assert_eq!(
+            find_validity_period("2016.03.07-2036.02.30"),
+            Some((Date::new(2016, 3, 7).unwrap(), None))
+        );
+    }
+
+    #[test]
+    fn mrz_values_win_over_cn_resident_id() {
+        let id = cn_id("19900307", "123");
+        let ocr = format!("{id}\nI<UTOD231458907<<<<<<<<<<<<<<<\n7408122F1204159UTO<<<<<<<<<<<6\nERIKSSON<<ANNA<MARIA<<<<<<<<<<");
+        let s = suggest_fields(DocumentType::NationalId, &ocr, today());
+        let get = |k: &str| s.iter().find(|x| x.key == k).cloned().unwrap();
+        assert_eq!(get("document_number").value, "D23145890");
+        assert_eq!(get("date_of_birth").value, "1974-08-12");
+        assert_eq!(get("sex").value, "F");
+    }
+}
