@@ -27,9 +27,11 @@
 - **App unlock:** every launch starts locked. A wallet with documents shows only the lock screen until one
   authentication (`WalletStore.unlock`, a fresh `LAContext` evaluating `.deviceOwnerAuthenticationWithBiometrics`)
   succeeds. While unlocked, protected values are shown by default and reveal, copy, attachment view and editing
-  need no further prompt. An empty wallet (no people yet) has nothing to protect and opens unlocked.
-- **Relock:** leaving the app for 3 minutes or more (`PrivacySession.relockAfter`) locks it again on return.
-  Shorter trips keep the session, but revealed plaintext is still dropped in the background and decrypted again.
+  need no further prompt. An empty wallet (no people yet) has nothing to protect and opens unlocked, also on return after a relock.
+- **Relock:** leaving the app for the auto-lock delay or more locks it again on return. The delay is chosen in
+  Settings → Auto-Lock (`AutoLock`: Immediately, 1, 5 or 15 minutes; default 5, stored in `UserDefaults`) and read
+  on every trip, so a change applies at once. "Immediately" locks as the app enters the background, before the
+  app switcher snapshot. The decision is `PrivacySession.shouldRelock`. Shorter trips keep the session, but revealed plaintext is still dropped in the background and decrypted again.
 - **Eye toggle:** the eye in a document's toolbar masks protected values (and drops their plaintext) until it
   is tapped again. Each unlock starts with values shown.
 - **Backup export** always creates a fresh `LAContext`, even while unlocked, because it releases everything.
@@ -53,7 +55,7 @@ another app has already read or pasted. The app says so in the document footer a
 - When the scene leaves `.active`, a separate `UIWindow` at `.alert + 1` covers all content, sheets
   included, for the app-switcher snapshot. It is skipped while the system Face ID prompt is up.
 - On `.background`: every revealed value is cleared and the attachment viewer closes. On return within
-  `relockAfter` they are decrypted again; after it, the lock screen appears.
+  the auto-lock delay they are decrypted again; after it, the lock screen appears.
 - Revealed values are also dropped when you leave the document or hide them with the eye.
 - Saving an edit hides every value of that document that was revealed before it.
 - On iPad each window has its own privacy cover.
@@ -64,11 +66,19 @@ Third-party keyboards are refused app-wide (`application(_:shouldAllowExtensionP
 `false` for `.keyboard`), so a keyboard extension with full access never sees document numbers typed here.
 Autocorrection is off for every field.
 
+## Network and links out of the app
+
+DocWallet has no networking code. Settings → Help & About only hands addresses to the system (`openURL`, `Link`,
+`ShareLink`, the StoreKit review request): the support and privacy pages open in Safari, Help & Feedback opens a
+`mailto:` draft in the user's mail app, and Rate/Share (hidden until the app is on the App Store,
+`AppLinks.isOnAppStore`) use the system review prompt and share sheet. The feedback draft holds only a fixed
+subject, the app version and build, and the iOS version; nothing from the wallet is ever added to it.
+
 ## Threat model
 
 **In scope:**
 - Someone holding your **unlocked** phone who opens DocWallet: the app is locked until Face ID (or, by
-  your explicit choice, the passcode). It relocks after 3 minutes away. **Trade-off:** someone handed the
+  your explicit choice, the passcode). It relocks after the auto-lock delay (default 5 minutes). **Trade-off:** someone handed the
   phone while DocWallet is unlocked and open can see protected values; the eye toggle masks them first.
 - Shoulder-surfing or screenshots via the app switcher: values are masked and the privacy cover is shown.
 - Lost or stolen **locked** device: Data Protection (complete) plus Keychain *WhenUnlocked*.

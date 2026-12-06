@@ -1,4 +1,5 @@
 import DocWalletCore
+import StoreKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -12,6 +13,12 @@ struct SettingsView: View {
     @State private var confirmErase = false
     @State private var eraseFailed = false
     @State private var language = AppLanguage.stored()
+    @AppStorage(AppAppearance.key) private var appearance = AppAppearance.system
+    @AppStorage(AutoLock.key) private var autoLock = AutoLock.defaultChoice
+    @State private var tipsReset = false
+    @State private var noMailApp = false
+    @Environment(\.openURL) private var openURL
+    @Environment(\.requestReview) private var requestReview
 
     private var changedSinceBackup: Int {
         guard lastBackup > 0 else { return 0 }
@@ -33,6 +40,10 @@ struct SettingsView: View {
                     }
                     .accessibilityIdentifier("languagePicker")
                     .onChange(of: language) { AppLanguage.store(language) }
+                    Picker("Appearance", selection: $appearance) {
+                        ForEach(AppAppearance.allCases) { Text($0.title).tag($0) }
+                    }
+                    .accessibilityIdentifier("appearancePicker")
                 } footer: {
                     if language != AppLanguage.atLaunch {
                         Text("Close DocWallet in the app switcher and open it again to switch the language.")
@@ -63,13 +74,26 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Label("\(Biometry.name) unlocks DocWallet when you open it. After that, protected details are shown until you hide them with the eye. DocWallet locks again after you've been away for \(Int(PrivacySession.relockAfter / 60)) minutes.", systemImage: Biometry.symbol)
+                    Picker("Auto-Lock", selection: $autoLock) {
+                        ForEach(AutoLock.allCases) { Text($0.title).tag($0) }
+                    }
+                    .accessibilityIdentifier("autoLockPicker")
+                } header: {
+                    Text("Security")
+                } footer: {
+                    if autoLock == .immediately {
+                        Text("DocWallet locks as soon as you leave it.")
+                    } else {
+                        Text("DocWallet locks when you've been away for this long. Protected details are hidden whenever you leave, even before it locks.")
+                    }
+                }
+
+                Section {
+                    Label("\(Biometry.name) unlocks DocWallet when you open it. After that, protected details are shown until you hide them with the eye.", systemImage: Biometry.symbol)
                     Label("Exporting a backup always asks for \(Biometry.name) again.", systemImage: "externaldrive.badge.checkmark")
                     Label("If \(Biometry.name) is unavailable or locked, you can choose to use your device passcode instead.", systemImage: "key")
                     Label("Only the system keyboards can be used in DocWallet, so a third-party keyboard never sees what you type here.", systemImage: "keyboard")
                     Label("Details and attachments are encrypted on this device with a key that never leaves it.", systemImage: "lock.shield")
-                } header: {
-                    Text("Security")
                 }
                 .font(.subheadline)
 
@@ -94,15 +118,10 @@ struct SettingsView: View {
                     Text("DocWallet isn't included in iCloud or device backups. Export an encrypted backup regularly and keep the password safe — without it the backup can't be opened.")
                 }
 
-                Section {
-                    Button("Erase All Data", role: .destructive) { confirmErase = true }
-                }
+                helpAndAbout
 
                 Section {
-                    LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—")
-                    LabeledContent("Core", value: coreVersion())
-                } footer: {
-                    Text("Documents in DocWallet are reference copies, not official digital identities.")
+                    Button("Erase All Data", role: .destructive) { confirmErase = true }
                 }
             }
             .navigationTitle("Settings")
@@ -127,7 +146,101 @@ struct SettingsView: View {
             } message: {
                 Text("Some data may still be on this device. Restart DocWallet and try again.")
             }
+            .alert("Tips Will Show Again", isPresented: $tipsReset) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Tips you've dismissed appear again where they first showed.")
+            }
+            .alert("No Mail App", isPresented: $noMailApp) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Write to \(AppLinks.contactAddress) from any email app.")
+            }
         }
+    }
+
+    /// Help, links to the website (opened in Safari; DocWallet itself sends nothing), tips and the version.
+    private var helpAndAbout: some View {
+        Section {
+            Button {
+                openURL(AppLinks.feedbackMail()) { accepted in if !accepted { noMailApp = true } }
+            } label: {
+                SettingsLinkLabel(title: "Help & Feedback", systemImage: "envelope") {
+                    Text(verbatim: AppLinks.contactAddress)
+                }
+            }
+            .accessibilityIdentifier("helpFeedback")
+            Link(destination: AppLinks.support) {
+                SettingsLinkLabel(title: "Support Website", systemImage: "questionmark.circle")
+            }
+            .accessibilityIdentifier("supportWebsite")
+            Link(destination: AppLinks.privacyPolicy) {
+                SettingsLinkLabel(title: "Privacy Policy", systemImage: "hand.raised")
+            }
+            .accessibilityIdentifier("privacyPolicy")
+            if AppLinks.isOnAppStore {
+                Button {
+                    requestReview()
+                } label: {
+                    SettingsLinkLabel(title: "Rate DocWallet", systemImage: "star", external: false)
+                }
+                .accessibilityIdentifier("rateApp")
+                ShareLink(item: AppLinks.appStore) {
+                    SettingsLinkLabel(title: "Share DocWallet", systemImage: "square.and.arrow.up", external: false)
+                }
+                .accessibilityIdentifier("shareApp")
+            }
+            Button {
+                AppSettings.resetTips()
+                tipsReset = true
+            } label: {
+                SettingsLinkLabel(title: "Show Tips Again", systemImage: "lightbulb", external: false)
+            }
+            .accessibilityIdentifier("resetTips")
+            LabeledContent("Version", value: AppLinks.version)
+                .accessibilityIdentifier("appVersion")
+            LabeledContent("Core", value: coreVersion())
+        } header: {
+            Text("Help & About")
+        } footer: {
+            Text("Documents in DocWallet are reference copies, not official digital identities.")
+        }
+    }
+}
+
+/// A Settings row that hands off to another app or acts: an icon, a title in the primary colour, an optional
+/// detail line, and an arrow for rows that leave DocWallet.
+private struct SettingsLinkLabel<Detail: View>: View {
+    let title: LocalizedStringKey
+    let systemImage: String
+    var external = true
+    @ViewBuilder var detail: Detail
+
+    var body: some View {
+        HStack {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                    detail.font(.footnote).foregroundStyle(.secondary)
+                }
+            } icon: {
+                Image(systemName: systemImage)
+            }
+            Spacer()
+            if external {
+                Image(systemName: "arrow.up.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+extension SettingsLinkLabel where Detail == EmptyView {
+    init(title: LocalizedStringKey, systemImage: String, external: Bool = true) {
+        self.init(title: title, systemImage: systemImage, external: external) { EmptyView() }
     }
 }
 

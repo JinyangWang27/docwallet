@@ -20,7 +20,8 @@ documents, especially the section on key loss and backups.
   per document.
 - On-device Vision OCR, then Rust suggestions (MRZ with check digits, IBAN, card number, card expiry).
   Every suggestion is shown for confirmation, and unverified values are flagged.
-- The app unlocks with Face ID once when it opens and relocks after 3 minutes away. While unlocked, protected
+- The app unlocks with Face ID once when it opens and relocks after 5 minutes away (Settings → Auto-Lock: Immediately, 1, 5 or 15
+  minutes). While unlocked, protected
   fields are shown; the eye in the toolbar hides them. Backup export always asks for Face ID again.
 - Secure clipboard: local-only, expires after 60 s (configurable).
 - AES-GCM encryption of protected values and attachments. The key is in the Keychain (this device only).
@@ -91,7 +92,8 @@ These can't be automated on the simulator:
 2. **Cancel:** cancel Face ID on the lock screen. It stays locked, doesn't prompt again by itself, and
    *Unlock with Face ID* tries again.
 3. **Fail or lockout:** fail Face ID until it locks out. The alert offers *Use Passcode*, which works only after you tap it.
-4. **Relock:** leave the app for under 3 minutes and come back: still unlocked. Leave for 3 minutes or more: locked.
+4. **Relock:** with Auto-Lock at 5 minutes (the default), leave the app for under 5 minutes and come back: still unlocked.
+   Leave for 5 minutes or more: locked. Set Auto-Lock to Immediately: any trip to the home screen locks it.
    Do this while adding a document with unsaved changes: after unlocking, the editor and its changes are still there.
 5. **Copy:** tap copy on a protected field (no prompt while unlocked). The toast says "Copied · clears in 60 s". Paste in
    Notes and it's right. After 60 s, paste again and nothing is there. A Mac or iPad with the same Apple ID never receives it
