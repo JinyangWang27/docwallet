@@ -14,8 +14,7 @@ struct ReviewedImport {
     let kind: AttachmentKind
     let data: Data
     let pageCount: Int
-    /// `nil` reads every page as stored.
-    let ocrImages: [CGImage]?
+    let ocrImages: [CGImage]
 
     var attachment: DraftAttachment {
         DraftAttachment(kind: kind, label: "", pageCount: pageCount, newData: data, ocrImages: ocrImages)
@@ -62,21 +61,9 @@ enum ImportLoader {
         return (sources, failures)
     }
 
-    /// Imports as they are, without the review.
-    static func unreviewed(_ sources: [ImportSource]) -> [ReviewedImport] {
-        sources.compactMap { source in
-            switch source {
-            case .image(let image):
-                ImageProcessing.jpeg(image).map { ReviewedImport(kind: .image, data: $0, pageCount: 1, ocrImages: nil) }
-            case .pdf(let data, let count):
-                ReviewedImport(kind: .pdf, data: data, pageCount: count, ocrImages: nil)
-            }
-        }
-    }
-
     #if DEBUG
         /// UI tests can't drive the Photos picker. With `-uiTestSampleImport` (and an isolated data directory),
-        /// "Photos" imports this made-up passport page instead.
+        /// "Photos" imports this made-up passport page instead, turned sideways so the review has work to do.
         static var usesSample: Bool {
             ProcessInfo.processInfo.arguments.contains("-uiTestSampleImport")
                 && ProcessInfo.processInfo.environment["DOCWALLET_DATA_SUFFIX"] != nil
@@ -101,7 +88,7 @@ enum ImportLoader {
                 }
             }
             guard let cg = page.cgImage else { return [] }
-            return [.image(cg)]
+            return [.image(PageCorrection.rotated(cg, quarterTurns: 3))]
         }
     #endif
 }

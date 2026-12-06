@@ -205,7 +205,17 @@ final class WalletFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["add.files"].exists)
         snapshot(app, "add-choose")
         app.buttons["add.photos"].tap()
-        continueReviewIfShown(app)
+
+        // Review before reading: the sample is sideways and is turned upright automatically.
+        let next = app.buttons["reviewContinue"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        XCTAssertTrue(next.waitForEnabled(timeout: 60), "straightening finishes")
+        XCTAssertTrue(app.buttons["rotatePage"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["Top left corner"].exists, "crop corners can be dragged")
+        snapshot(app, "add-review")
+        // Four turns bring it back to the automatic result.
+        for _ in 0..<4 { app.buttons["rotatePage"].tap() }
+        next.tap()
 
         XCTAssertTrue(app.staticTexts["Recognised from the scan"].waitForExistence(timeout: 60), app.debugDescription)
         XCTAssertTrue(app.staticTexts["Passport"].exists)
@@ -238,15 +248,6 @@ final class WalletFlowUITests: XCTestCase {
         XCTAssertFalse(app.buttons["type.passport"].exists)
         app.buttons["type.marriage_certificate"].tap()
         XCTAssertTrue(app.staticTexts["Marriage Certificate"].waitForExistence(timeout: 5))
-    }
-
-    /// The import review (Photos and Files only) shows before text is read; its Continue goes on.
-    private func continueReviewIfShown(_ app: XCUIApplication) {
-        let next = app.buttons["reviewContinue"]
-        if next.waitForExistence(timeout: 10) {
-            XCTAssertTrue(next.waitForEnabled(timeout: 60))
-            next.tap()
-        }
     }
 
     private enum AddType: String { case passport }

@@ -72,6 +72,7 @@ struct DocumentEditorView: View {
     @State private var appeared = false
     @State private var showingTypes = false
     @State private var typeWasDetected = false
+    @State private var reviewing: ImportReviewModel?
 
     private var isNew: Bool { draft.existingID == nil }
     private var moreCount: Int { draft.fields.filter { !$0.isCustom && !upfrontIDs.contains($0.id) }.count }
@@ -188,6 +189,17 @@ struct DocumentEditorView: View {
                 importFiles($0)
             }
             .onChange(of: photoItems) { _, items in loadPhotos(items) }
+            .sheet(item: $reviewing) { model in
+                NavigationStack {
+                    ImportReviewView(model: model) {
+                        reviewing = nil
+                    } onDone: { reviewed in
+                        reviewing = nil
+                        add(reviewed)
+                    }
+                }
+                .interactiveDismissDisabled()
+            }
             .sheet(isPresented: $showingTypes) {
                 NavigationStack {
                     DocumentTypeList(current: draft.type) { changeType(to: $0) }
@@ -331,9 +343,10 @@ struct DocumentEditorView: View {
         received(sources)
     }
 
+    /// Photos and files go through the review before they are attached and read.
     private func received(_ sources: [ImportSource]) {
         guard !sources.isEmpty else { return }
-        add(ImportLoader.unreviewed(sources))
+        reviewing = ImportReviewModel(sources: sources)
     }
 
     private func add(_ imports: [ReviewedImport]) {

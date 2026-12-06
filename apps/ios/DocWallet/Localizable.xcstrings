@@ -434,7 +434,6 @@
       }
     },
     "Address": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -541,7 +540,6 @@
       }
     },
     "BIC / SWIFT": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -608,7 +606,6 @@
       }
     },
     "Bank": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -654,6 +651,26 @@
         }
       }
     },
+    "Bottom left corner": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左下角"
+          }
+        }
+      }
+    },
+    "Bottom right corner": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "右下角"
+          }
+        }
+      }
+    },
     "Camera scanning isn't available on this device.": {
       "localizations": {
         "zh-Hans": {
@@ -685,7 +702,6 @@
       }
     },
     "Card number": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -732,7 +748,6 @@
       }
     },
     "Cardholder name": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -749,7 +764,6 @@
       }
     },
     "Categories": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -766,7 +780,6 @@
       }
     },
     "Certificate number": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -962,6 +975,16 @@
         }
       }
     },
+    "Continue": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续"
+          }
+        }
+      }
+    },
     "Copied values stay on this device (no Universal Clipboard) and are cleared after this time. Clearing can't take back a value another app has already read or pasted.": {
       "localizations": {
         "zh-Hans": {
@@ -1103,7 +1126,6 @@
       }
     },
     "Date of birth": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1120,7 +1142,6 @@
       }
     },
     "Date of expiry": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1137,7 +1158,6 @@
       }
     },
     "Date of issue": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1154,7 +1174,6 @@
       }
     },
     "Date of marriage": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1381,7 +1400,6 @@
       }
     },
     "Document number": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1423,6 +1441,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "完成"
+          }
+        }
+      }
+    },
+    "Drag to move this corner of the crop": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖动以移动裁剪框的这个角"
           }
         }
       }
@@ -1654,7 +1682,6 @@
       }
     },
     "Expiry (MM/YY)": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1761,7 +1788,6 @@
       }
     },
     "Father's name": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1886,7 +1912,6 @@
       }
     },
     "Full name": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1913,7 +1938,6 @@
       }
     },
     "Given names": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1960,7 +1984,6 @@
       }
     },
     "IBAN": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1977,7 +2000,6 @@
       }
     },
     "ID number": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2044,7 +2066,6 @@
       }
     },
     "Insured person": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2061,7 +2082,6 @@
       }
     },
     "Insurer": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2078,7 +2098,6 @@
       }
     },
     "Insurer phone": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2105,7 +2124,6 @@
       }
     },
     "Issuing authority": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2122,7 +2140,6 @@
       }
     },
     "Issuing country": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2179,7 +2196,6 @@
       }
     },
     "Licence number": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2196,7 +2212,6 @@
       }
     },
     "Machine-readable zone": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2233,7 +2248,6 @@
       }
     },
     "Member number": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2280,7 +2294,6 @@
       }
     },
     "Mother's name": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2327,7 +2340,6 @@
       }
     },
     "Nationality": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2354,7 +2366,6 @@
       }
     },
     "Network": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2551,7 +2562,6 @@
       }
     },
     "Number of entries": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2695,6 +2705,16 @@
         }
       }
     },
+    "Page preview": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "页面预览"
+          }
+        }
+      }
+    },
     "Passport": {
       "localizations": {
         "zh-Hans": {
@@ -2706,7 +2726,6 @@
       }
     },
     "Passport number": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2753,7 +2772,6 @@
       }
     },
     "Permit number": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2770,7 +2788,6 @@
       }
     },
     "Permit type": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2797,7 +2814,6 @@
       }
     },
     "Personal number": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2834,7 +2850,6 @@
       }
     },
     "Place of birth": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2851,6 +2866,7 @@
       }
     },
     "Place of issue": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2867,7 +2883,6 @@
       }
     },
     "Place of marriage": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2884,7 +2899,6 @@
       }
     },
     "Policy number": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2896,6 +2910,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "保单号"
+          }
+        }
+      }
+    },
+    "Preparing pages…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在准备页面…"
           }
         }
       }
@@ -2916,6 +2940,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "受保护的信息在本设备上加密保存。点按眼睛图标可将其隐藏。复制的内容只保留在本设备上，并在 %lld 秒后从剪贴板清除，但粘贴到其他应用中的内容会被保留。"
+          }
+        }
+      }
+    },
+    "Read text": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "识别文字"
           }
         }
       }
@@ -2961,7 +2995,6 @@
       }
     },
     "Registration office": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2978,7 +3011,6 @@
       }
     },
     "Remarks": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3040,6 +3072,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "移除字段"
+          }
+        }
+      }
+    },
+    "Removes the crop": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消裁剪"
           }
         }
       }
@@ -3110,6 +3152,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "显示%@"
+          }
+        }
+      }
+    },
+    "Review": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查"
+          }
+        }
+      }
+    },
+    "Rotate": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旋转"
           }
         }
       }
@@ -3235,7 +3297,6 @@
       }
     },
     "Sex": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3302,7 +3363,6 @@
       }
     },
     "Spouse": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3348,6 +3408,16 @@
         }
       }
     },
+    "Straightening pages…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在校正页面…"
+          }
+        }
+      }
+    },
     "Suggest Details from Scan": {
       "localizations": {
         "zh-Hans": {
@@ -3369,7 +3439,6 @@
       }
     },
     "Surname": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3401,6 +3470,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "“跟随系统”使用 iPhone 的语言设置。"
+          }
+        }
+      }
+    },
+    "Text is read": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会识别文字"
+          }
+        }
+      }
+    },
+    "Text is read from %lld of %lld pages. Tap a page to review it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将从 %2$lld 页中的 %1$lld 页识别文字。点按页面可查看。"
+          }
+        }
+      }
+    },
+    "Text isn't read": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不识别文字"
           }
         }
       }
@@ -3569,6 +3668,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "标题"
+          }
+        }
+      }
+    },
+    "Top left corner": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左上角"
+          }
+        }
+      }
+    },
+    "Top right corner": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "右上角"
           }
         }
       }
@@ -3754,7 +3873,6 @@
       }
     },
     "Valid from": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3771,7 +3889,6 @@
       }
     },
     "Valid until": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3828,7 +3945,6 @@
       }
     },
     "Visa number": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3845,7 +3961,6 @@
       }
     },
     "Visa type": {
-      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3877,6 +3992,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "怎么称呼你？"
+          }
+        }
+      }
+    },
+    "Whole Page": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整页"
           }
         }
       }

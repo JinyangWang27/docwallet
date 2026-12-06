@@ -30,6 +30,7 @@ struct AddDocumentView: View {
     enum Step {
         case choose
         case working
+        case review(ImportReviewModel)
         case pickType(Pending)
         case editor(EditorStart)
     }
@@ -52,6 +53,12 @@ struct AddDocumentView: View {
                     switch step {
                     case .choose: chooser
                     case .working: working
+                    case .review(let model):
+                        ImportReviewView(model: model) {
+                            step = .choose
+                        } onDone: { reviewed in
+                            recognize(reviewed.map(\.attachment))
+                        }
                     case .pickType(let pending): typeList(for: pending)
                     case .editor: EmptyView()
                     }
@@ -62,7 +69,10 @@ struct AddDocumentView: View {
                         .navigationBarTitleDisplayMode(.inline)
                 }
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    // The review has its own Cancel, back to the start.
+                    if !isReviewing {
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    }
                 }
             }
             .photosPicker(isPresented: $showingPhotos, selection: $photoItems, maxSelectionCount: 6, matching: .images)
@@ -88,6 +98,10 @@ struct AddDocumentView: View {
                 Text(errorMessage ?? "")
             }
         }
+    }
+
+    private var isReviewing: Bool {
+        if case .review = step { true } else { false }
     }
 
     // MARK: Steps
@@ -197,13 +211,10 @@ struct AddDocumentView: View {
         received(sources)
     }
 
-    /// Photos and files, read into memory.
+    /// Photos and files, read into memory, go to the review (turn, crop, choose pages) before their text is read.
+    /// Camera scans skip it: the scanner has its own review.
     private func received(_ sources: [ImportSource]) {
-        guard !sources.isEmpty else {
-            step = .choose
-            return
-        }
-        recognize(ImportLoader.unreviewed(sources).map(\.attachment))
+        step = sources.isEmpty ? .choose : .review(ImportReviewModel(sources: sources))
     }
 
     /// Reads every page, then opens the editor for the detected type, or the type list when there is none.
@@ -255,12 +266,15 @@ private struct SourceTile: View {
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
 
+    /// A disabled tile (no camera) is drawn plain, so its explanation stays readable.
+    private var filled: Bool { prominent && isEnabled }
+
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 10) {
                 Image(systemName: systemImage)
                     .font(.title2.weight(.semibold))
-                    .foregroundStyle(prominent ? AnyShapeStyle(.white) : AnyShapeStyle(.tint))
+                    .foregroundStyle(filled ? AnyShapeStyle(.white) : (isEnabled ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.headline)
@@ -271,15 +285,14 @@ private struct SourceTile: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .foregroundStyle(prominent ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                .foregroundStyle(filled ? AnyShapeStyle(.white) : (isEnabled ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary)))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
             .background {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(prominent ? AnyShapeStyle(Color.accentColor.gradient) : AnyShapeStyle(Color(.secondarySystemGroupedBackground)))
+                    .fill(filled ? AnyShapeStyle(Color.accentColor.gradient) : AnyShapeStyle(Color(.secondarySystemGroupedBackground)))
             }
-            .opacity(isEnabled ? 1 : 0.5)
             .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(.plain)
