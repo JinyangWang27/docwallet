@@ -86,16 +86,29 @@ extension DocumentCategory: @retroactive Identifiable {
         }
     }
 
-    var tint: Color {
-        switch self {
-        case .identity: .blue
-        case .travel: .teal
-        case .driving: .orange
-        case .finance: .indigo
-        case .insurance: .pink
-        case .civil: .brown
-        case .other: .gray
-        }
+    /// Card colours, top to bottom. Dark enough that white text on them keeps at least 4.5:1 contrast, in
+    /// light and dark mode alike.
+    var cardColors: (top: Color, bottom: Color) {
+        let pair: (UInt32, UInt32) =
+            switch self {
+            case .identity: (0x2D6BD3, 0x1B4B9E)
+            case .travel: (0x13808A, 0x0B5C63)
+            case .driving: (0xB8571A, 0x8E3E0D)
+            case .finance: (0x5A50C8, 0x3B3396)
+            case .insurance: (0xBE3470, 0x8F1F50)
+            case .civil: (0x86613F, 0x5F4329)
+            case .other: (0x5E6676, 0x434A57)
+            }
+        return (Color(hex: pair.0), Color(hex: pair.1))
+    }
+
+    var tint: Color { cardColors.top }
+}
+
+extension Color {
+    init(hex: UInt32) {
+        self.init(
+            red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
     }
 }
 

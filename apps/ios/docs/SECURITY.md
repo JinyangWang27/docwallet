@@ -14,7 +14,9 @@
 - **Files:** the whole data directory (`Application Support/DocWallet`) uses `NSFileProtectionComplete` and is
   excluded from iCloud/iTunes backup. Attachment files are also written with `.completeFileProtection`.
 - **Imports:** handled in memory. Photos are re-encoded to JPEG, which strips EXIF/GPS. Nothing is written to `tmp/`
-  or caches, there are no thumbnails, and previews decrypt into memory only.
+  or caches, there are no thumbnails, and previews decrypt into memory only. The import review (edge detection,
+  perspective correction, rotation, page choice) works on in-memory images; its page strip is drawn from them and
+  never saved, and Core Image runs without caching intermediates.
 - **Search** covers title, type and holder name only. Protected values are never indexed.
 - **Logging:** no `print`/`os_log` of values anywhere. Error messages never include values.
 - **CVV/CVC:** not in any template. Custom fields whose label looks like a card security code are rejected, by both

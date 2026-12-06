@@ -1,3 +1,4 @@
+import CoreGraphics
 import DocWalletCore
 import Foundation
 import Observation
@@ -32,16 +33,22 @@ struct DraftAttachment: Identifiable {
     var pageCount: Int
     /// Bytes for attachments added in this editing session; `nil` for already-stored ones.
     var newData: Data?
+    /// The pages text is read from, after the import review (straightened, rotated, chosen). `nil` reads every
+    /// page of `newData` as it is; empty reads nothing. In memory only.
+    var ocrImages: [CGImage]?
 }
 
 @Observable
 final class DocumentDraft: Identifiable {
     let existingID: UUID?
-    let type: DocumentType
+    /// Fixed for saved documents; a new one can change type (see `retype`) until it is saved.
+    private(set) var type: DocumentType
     var holderID: UUID?
     /// Set when a scanned name matched no holder. Saving (while `holderID` is nil) then adds a person named after
     /// the current name fields, so corrections to a misread name carry over.
     var proposesNewHolder = false
+    /// The holder chosen before a scanned name proposed a new person, restored if a type change drops that name.
+    private var holderBeforeProposal: UUID?
     var newHolderName: String? {
         proposesNewHolder && !scannedName.isEmpty ? scannedName.capitalized : nil
     }
@@ -59,6 +66,11 @@ final class DocumentDraft: Identifiable {
     var fields: [DraftField]
     var attachments: [DraftAttachment]
     var reminderDays: Int?
+    /// The reminder a new document of this type starts with, to tell whether the user changed it.
+    private var defaultReminderDays: Int?
+    /// Text recognised from each new attachment, by attachment id, so changing the type or asking for
+    /// suggestions again doesn't read the pages twice. In memory only, dropped with the draft.
+    @ObservationIgnored var recognizedTexts: [UUID: String] = [:]
 
     init(
         existingID: UUID?, type: DocumentType, holderID: UUID?, title: String, fields: [DraftField],
@@ -84,9 +96,62 @@ final class DocumentDraft: Identifiable {
         self.init(
             existingID: nil, type: type, holderID: holderID, title: type.localizedName, fields: fields,
             attachments: [], reminderDays: template.expiryDateKey == nil ? nil : defaultReminderDays)
+        self.defaultReminderDays = reminderDays
     }
 
     var template: DocumentTemplate { type.template }
+
+    /// Switches a new document to another type (a wrong guess from a scan, or a wrong pick). Fields the user
+    /// typed carry over where the new type has the same field; values from a scan are dropped, since the scan
+    /// is read again for the new type. Custom fields stay. A title still naming the old type follows the new one.
+    func retype(to newType: DocumentType, defaultReminderDays: Int?) {
+        guard existingID == nil, newType != type else { return }
+        let oldName = type.localizedName
+        let oldHadExpiry = template.expiryDateKey != nil
+        let old = fields
+        type = newType
+        fields = newType.template.fields.map { def in
+            var field = DraftField(
+                key: def.key, label: def.label, kind: def.kind, sensitivity: def.sensitivity,
+                isProtected: def.sensitivity.protectedByDefault, isCustom: false, value: "")
+            if let typed = old.first(where: { !$0.isCustom && $0.key == def.key && !$0.value.isEmpty && !$0.fromScan }),
+                typed.kind == def.kind
+            {
+                field.value = typed.value
+                field.isProtected = typed.isProtected || def.sensitivity.protectionRequired
+            }
+            return field
+        } + old.filter(\.isCustom)
+        // A proposed new person named by the scan has no name left once the new type lacks name fields (or
+        // until the scan is read again for it): go back to the holder chosen before the scan.
+        if proposesNewHolder && holderID == nil && newHolderName == nil {
+            proposesNewHolder = false
+            holderID = holderBeforeProposal
+        }
+        let trimmed = title.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty || trimmed == oldName { title = newType.localizedName }
+        // A reminder the user set (or turned off) stays when both types expire; otherwise the new type's default.
+        let newDefault = newType.template.expiryDateKey == nil ? nil : defaultReminderDays
+        let customised = oldHadExpiry && reminderDays != self.defaultReminderDays
+        if !(customised && newDefault != nil) { reminderDays = newDefault }
+        self.defaultReminderDays = newDefault
+    }
+
+    /// Labels of values the user entered that `retype(to:)` would drop, because the new type has no such field
+    /// (or one of another kind). Scanned values aren't counted: they are read again for the new type.
+    func valuesLost(byRetypingTo newType: DocumentType) -> [String] {
+        let kept = Dictionary(newType.template.fields.map { ($0.key, $0.kind) }, uniquingKeysWith: { a, _ in a })
+        return fields
+            .filter { !$0.isCustom && !$0.value.isEmpty && !$0.fromScan && kept[$0.key] != $0.kind }
+            .map(\.displayLabel)
+    }
+
+    /// Everything the user can change, to tell whether Cancel would lose anything.
+    var contentSignature: [String] {
+        [type.rawValue, holderID?.uuidString ?? "", title, String(reminderDays ?? -1), String(remembersScannedName)]
+            + fields.map { "\($0.id)|\($0.label)|\($0.value)|\($0.isProtected)" }
+            + attachments.map { "\($0.id)|\($0.label)" }
+    }
 
     /// Issue/expiry fields feed the plaintext index and reminders, so they cannot be protected.
     func isDateIndexField(_ field: DraftField) -> Bool {
@@ -170,6 +235,7 @@ final class DocumentDraft: Identifiable {
             proposesNewHolder = false
         } else if matches.isEmpty {
             guard existingID == nil else { return }
+            if let holderID { holderBeforeProposal = holderID }
             holderID = nil
             proposesNewHolder = true
         } else {

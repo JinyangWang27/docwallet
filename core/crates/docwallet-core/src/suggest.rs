@@ -213,7 +213,7 @@ const LABELS: [(&str, &[&str]); 5] = [
 
 /// Lowercase without the accents of western European labels, so "Gültig bis" and OCR's "Gultig bis"
 /// (accents are often lost) both read "gultig bis". Typographic apostrophes become plain ones.
-fn fold_label_text(line: &str) -> String {
+pub(crate) fn fold_label_text(line: &str) -> String {
     line.to_lowercase()
         .chars()
         .map(|c| match c {
@@ -251,7 +251,7 @@ fn has_field_label(line: &str) -> bool {
 
 /// Positions where `label` occurs in `line`. Short labels must stand alone as a word: "exp" is not a
 /// label inside "expedition", nor "iss" inside "permission".
-fn label_positions<'a>(line: &'a str, label: &'a str) -> impl Iterator<Item = usize> + 'a {
+pub(crate) fn label_positions<'a>(line: &'a str, label: &'a str) -> impl Iterator<Item = usize> + 'a {
     let b = line.as_bytes();
     line.match_indices(label).map(|(p, _)| p).filter(move |&p| {
         let end = p + label.len();
@@ -645,7 +645,7 @@ fn push_visa_fields(text: &str, push: &mut impl FnMut(&str, String, bool)) {
 }
 
 /// An Emirates ID number, `784-YYYY-NNNNNNN-C`; verified when its Luhn check digit holds.
-fn find_emirates_id(text: &str) -> Option<(String, bool)> {
+pub(crate) fn find_emirates_id(text: &str) -> Option<(String, bool)> {
     // Of several OCR passes, prefer a reading whose check digit holds.
     let candidates: Vec<(String, bool)> = text
         .split_whitespace()
@@ -921,7 +921,7 @@ fn find_labelled_number(s: &str) -> Option<String> {
 /// First whole-token Chinese resident ID number (17 digits and a check digit or `X`) with a valid
 /// MOD 11-2 check character and a real birth date (digits 7..14, `YYYYMMDD`) not after `today`.
 /// Returns the number (with an uppercase `X`) and the birth date.
-fn find_cn_resident_id(text: &str, today: Date) -> Option<(String, Date)> {
+pub(crate) fn find_cn_resident_id(text: &str, today: Date) -> Option<(String, Date)> {
     let b = text.as_bytes();
     let starts = (0..b.len()).filter(|&i| b[i].is_ascii_digit() && (i == 0 || !b[i - 1].is_ascii_digit()));
     starts.into_iter().find_map(|i| {
@@ -1116,7 +1116,7 @@ fn find_iban(text: &str) -> Option<String> {
     None
 }
 
-fn find_card_number(text: &str) -> Option<String> {
+pub(crate) fn find_card_number(text: &str) -> Option<String> {
     // Whole digit runs only (spaces/dashes between groups allowed): trimming digits off a
     // number that fails Luhn could otherwise produce a different number that passes.
     text.split(|c: char| !(c.is_ascii_digit() || c == ' ' || c == '-'))

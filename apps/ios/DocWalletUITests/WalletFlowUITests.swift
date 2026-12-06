@@ -34,8 +34,7 @@ final class WalletFlowUITests: XCTestCase {
         app.buttons["getStarted"].tap()
 
         XCTAssertTrue(app.staticTexts["No Documents Yet"].waitForExistence(timeout: 5))
-        app.buttons["addDocument"].firstMatch.tap()
-        app.buttons["type.passport"].tap()
+        addManually(.passport, in: app)
 
         let surname = app.textFields["field.surname"]
         scrollTo(surname, in: app)
@@ -55,21 +54,24 @@ final class WalletFlowUITests: XCTestCase {
 
         // Unlocked session (a new wallet has nothing to unlock yet): protected values show until the eye hides them.
         row.tap()
-        XCTAssertTrue(app.staticTexts["PERSON"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["X0000000"].waitForExistence(timeout: 5), "shown by default while unlocked")
+        // The one-time tip about protected details sits above them on a fresh install.
+        let tip = app.buttons["dismissProtectionTip"]
+        if tip.waitForExistence(timeout: 5) { tip.tap() }
+        XCTAssertTrue(showing("PERSON", in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(showing("X0000000", in: app).waitForExistence(timeout: 10), "shown by default while unlocked")
         app.buttons["toggleProtected"].tap()
-        XCTAssertTrue(app.staticTexts["Hidden"].waitForExistence(timeout: 5), "the eye masks protected values")
-        XCTAssertFalse(app.staticTexts["X0000000"].exists)
+        XCTAssertTrue(showing("Hidden", in: app).waitForExistence(timeout: 5), "the eye masks protected values")
+        XCTAssertFalse(showing("X0000000", in: app).exists)
         snapshot(app, "detail-hidden")
         app.buttons["toggleProtected"].tap()
-        XCTAssertTrue(app.staticTexts["X0000000"].waitForExistence(timeout: 5))
+        XCTAssertTrue(showing("X0000000", in: app).waitForExistence(timeout: 5))
 
         // Relaunch: the wallet is locked until Face ID (which UI tests can't pass); nothing shows behind it.
         app.terminate()
         app = launch(reset: false)
         XCTAssertTrue(app.buttons["unlock"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Passport'")).firstMatch.exists)
-        XCTAssertFalse(app.staticTexts["X0000000"].exists)
+        XCTAssertFalse(showing("X0000000", in: app).exists)
         snapshot(app, "locked")
     }
 
@@ -80,15 +82,11 @@ final class WalletFlowUITests: XCTestCase {
         name.tap()
         name.typeText("Test Person")
         app.buttons["getStarted"].tap()
-        app.buttons["addDocument"].firstMatch.tap()
-        app.buttons["type.passport"].tap()
+        addManually(.passport, in: app)
 
         // The form builds rows lazily, so the reminder row only exists once scrolled near it.
         XCTAssertTrue(app.buttons["type.passport"].waitForExistence(timeout: 1) || app.navigationBars.firstMatch.exists)
-        // The reminder sits under "More details".
-        let more = app.buttons["moreDetails"]
-        for _ in 0..<15 where !(more.exists && more.isHittable) { app.swipeUp() }
-        more.tap()
+        // The reminder is in view, not under "More details".
         let remind = app.buttons.matching(NSPredicate(format: "label CONTAINS 'days before expiry'")).firstMatch
         for _ in 0..<15 where !(remind.exists && remind.isHittable) { app.swipeUp() }
         XCTAssertTrue(remind.isHittable, app.debugDescription)
@@ -112,8 +110,7 @@ final class WalletFlowUITests: XCTestCase {
         name.tap()
         name.typeText("Test Person")
         app.buttons["getStarted"].tap()
-        app.buttons["addDocument"].firstMatch.tap()
-        app.buttons["type.passport"].tap()
+        addManually(.passport, in: app)
         let surname = app.textFields["field.surname"]
         scrollTo(surname, in: app)
         surname.tap()
@@ -125,7 +122,7 @@ final class WalletFlowUITests: XCTestCase {
         let row = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Passport'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.tap()
-        XCTAssertTrue(app.staticTexts["PERSON"].waitForExistence(timeout: 5))
+        XCTAssertTrue(showing("PERSON", in: app).waitForExistence(timeout: 5))
         // Secondary actions sit in the toolbar's overflow menu.
         let more = app.navigationBars.buttons.matching(NSPredicate(format: "label == 'More'")).firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 5))
@@ -149,6 +146,9 @@ final class WalletFlowUITests: XCTestCase {
         app.buttons["getStarted"].tap()
         XCTAssertTrue(app.staticTexts["还没有证件"].waitForExistence(timeout: 5))
         app.buttons["addDocument"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["add.manual"].waitForExistence(timeout: 5))
+        snapshot(app, "zh-add")
+        app.buttons["add.manual"].tap()
         XCTAssertTrue(app.buttons["type.passport"].waitForExistence(timeout: 5))
         snapshot(app, "zh-types")
         app.buttons["type.passport"].tap()
@@ -183,13 +183,265 @@ final class WalletFlowUITests: XCTestCase {
     private func chooseLanguage(_ option: String) -> XCUIApplication {
         let app = launch(reset: true)
         onboard(app)
-        app.buttons["moreMenu"].tap()
-        app.buttons["Settings"].tap()
+        app.buttons["settingsButton"].tap()
         let picker = app.buttons["languagePicker"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         picker.tap()
         app.buttons[option].tap()
         return app
+    }
+
+    /// Scan-first add flow with a made-up passport page in place of the Photos picker (see
+    /// `ImportLoader.sample`): the type is worked out and the editor opens filled in; the type can be changed.
+    func testImportDetectsTypeAndFillsEditor() {
+        let app = XCUIApplication()
+        app.launchEnvironment["DOCWALLET_DATA_SUFFIX"] = "UITests"
+        app.launchArguments += ["-resetTestData", "-uiTestSampleImport", "-AppleLanguages", "(en)"]
+        app.launch()
+        onboard(app)
+        app.buttons["addDocument"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["add.scan"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["add.files"].exists)
+        snapshot(app, "add-choose")
+        app.buttons["add.photos"].tap()
+
+        // Review before reading: the sample is sideways and is turned upright automatically.
+        let next = app.buttons["reviewContinue"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        XCTAssertTrue(next.waitForEnabled(timeout: 60), "straightening finishes")
+        XCTAssertTrue(app.buttons["rotatePage"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["Top left corner"].exists, "crop corners can be dragged")
+        snapshot(app, "add-review")
+        // Four turns bring it back to the automatic result.
+        for _ in 0..<4 { app.buttons["rotatePage"].tap() }
+        next.tap()
+
+        XCTAssertTrue(app.staticTexts["Recognised from the scan"].waitForExistence(timeout: 60), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Passport"].exists)
+        let surname = app.textFields["field.surname"]
+        XCTAssertTrue(surname.waitForExistence(timeout: 5))
+        XCTAssertEqual(surname.value as? String, "ERIKSSON")
+        snapshot(app, "add-editor-detected")
+
+        // A wrong guess can be changed; typed-in values for shared fields carry over, scanned ones are re-read.
+        app.buttons["changeType"].tap()
+        XCTAssertTrue(app.buttons["type.national_id"].waitForExistence(timeout: 5))
+        app.buttons["type.national_id"].tap()
+        XCTAssertTrue(app.staticTexts["National ID Card"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Recognised from the scan"].exists)
+        XCTAssertEqual(app.textFields["field.surname"].value as? String, "ERIKSSON", "filled again from the same scan")
+    }
+
+    /// Changing the type asks first when a value the user typed has no field in the new type.
+    func testChangingTypeAsksBeforeDroppingTypedValues() {
+        let app = launch(reset: true)
+        onboard(app)
+        addManually(.passport, in: app)
+        let surname = app.textFields["field.surname"]
+        scrollTo(surname, in: app)
+        surname.tap()
+        surname.typeText("PERSON\n")
+
+        app.buttons["changeType"].tap()
+        XCTAssertTrue(app.buttons["type.bank_card"].waitForExistence(timeout: 5))
+        app.buttons["type.bank_card"].tap()
+        let confirm = app.buttons["confirmChangeType"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "a bank card has no surname, so the change is confirmed first")
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["Bank Card"].waitForExistence(timeout: 5))
+    }
+
+    /// Manual path: the type list puts common types first and can be searched.
+    func testTypeListSearch() {
+        let app = launch(reset: true)
+        onboard(app)
+        app.buttons["addDocument"].firstMatch.tap()
+        app.buttons["add.manual"].tap()
+        XCTAssertTrue(app.buttons["type.passport"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Common"].exists)
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("marr")
+        XCTAssertTrue(app.buttons["type.marriage_certificate"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["type.passport"].exists)
+        app.buttons["type.marriage_certificate"].tap()
+        XCTAssertTrue(app.staticTexts["Marriage Certificate"].waitForExistence(timeout: 5))
+    }
+
+    /// With several people, the holder switch at the top shows one person's documents; People, Trip Check and
+    /// Settings are buttons on the home screen itself.
+    func testHolderSwitchAndVisibleShortcuts() {
+        let app = XCUIApplication()
+        app.launchEnvironment["DOCWALLET_DATA_SUFFIX"] = "UITests"
+        app.launchArguments += ["-resetTestData", "-seedScreenshotData", "-AppleLanguages", "(en)", "-AppleLocale", "en_GB"]
+        app.launch()
+        let everyone = app.buttons["holder.everyone"]
+        XCTAssertTrue(everyone.waitForExistence(timeout: 15))
+        XCTAssertTrue(everyone.isSelected)
+        let cards = { (text: String) in app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)) }
+        XCTAssertTrue(cards("Driving Licence").firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["Recently added"].exists)
+
+        let leo = app.buttons["Leo Carter"]
+        leo.tap()
+        XCTAssertTrue(leo.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertFalse(everyone.isSelected)
+        XCTAssertFalse(cards("Driving Licence").firstMatch.exists, "Emma's licence is hidden")
+        XCTAssertTrue(cards("Birth Certificate").firstMatch.exists)
+        everyone.tap()
+        XCTAssertTrue(cards("Driving Licence").firstMatch.waitForExistence(timeout: 5))
+
+        for shortcut in ["settingsButton", "peopleButton", "tripCheckButton"] {
+            XCTAssertTrue(app.buttons[shortcut].isHittable, shortcut)
+        }
+        app.buttons["tripCheckButton"].tap()
+        XCTAssertTrue(app.navigationBars["Trip Check"].waitForExistence(timeout: 5))
+    }
+
+    /// Any element whose label contains `text` (a detail row reads as one element: "Surname, PERSON").
+    private func showing(_ text: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
+    /// Detail screen: a tap on a row copies it, the protection tip goes once dismissed, and an attachment can be
+    /// shown full screen.
+    func testDetailCopyTipAndFullScreenAttachment() {
+        let app = XCUIApplication()
+        app.launchEnvironment["DOCWALLET_DATA_SUFFIX"] = "UITests"
+        app.launchArguments += ["-resetTestData", "-seedScreenshotData", "-AppleLanguages", "(en)", "-AppleLocale", "en_GB"]
+        app.launch()
+        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Passport' AND label CONTAINS 'Emma'")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 15))
+        card.tap()
+
+        let tip = app.buttons["dismissProtectionTip"]
+        XCTAssertTrue(tip.waitForExistence(timeout: 5))
+        tip.tap()
+        XCTAssertFalse(tip.waitForExistence(timeout: 2))
+
+        let number = app.buttons["fieldRow.document_number"]
+        XCTAssertTrue(number.waitForExistence(timeout: 5))
+        number.tap()
+        XCTAssertTrue(showing("Copied", in: app).waitForExistence(timeout: 5), "a tap anywhere on the row copies")
+        snapshot(app, "detail-copied")
+
+        let attachment = app.buttons["attachment.0"]
+        for _ in 0..<6 where !attachment.isHittable { app.swipeUp() }
+        attachment.tap()
+        let show = app.buttons["showFullScreen"]
+        XCTAssertTrue(show.waitForExistence(timeout: 10))
+        show.tap()
+        let close = app.buttons["closeFullScreen"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        snapshot(app, "attachment-full-screen")
+        close.tap()
+        XCTAssertTrue(show.waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+
+        // The tip stays dismissed on other documents too.
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Passport' AND label CONTAINS 'Leo'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["fieldRow.document_number"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["dismissProtectionTip"].exists)
+    }
+
+    /// A typed day outside the days the wheel allows (a birth date in the future) can't be saved.
+    func testTypedDateOutsideTheAllowedDaysIsRefused() {
+        let app = launch(reset: true)
+        onboard(app)
+        addManually(.passport, in: app)
+        let more = app.buttons["moreDetails"]
+        scrollTo(more, in: app)
+        more.tap()
+        let birth = app.buttons["Date of birth"].firstMatch  // rows under More take its identifier
+        scrollTo(birth, in: app)
+        birth.tap()
+        let typed = app.textFields["typedDate"]
+        XCTAssertTrue(typed.waitForExistence(timeout: 5))
+        typed.tap()
+        typed.typeText("31.12.2099")
+        let done = app.buttons["dateDone"]
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH \"Can't be after\"")).firstMatch
+            .waitForExistence(timeout: 5))
+        XCTAssertFalse(done.isEnabled)
+        typed.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 10) + "31.12.1990")
+        XCTAssertTrue(done.waitForEnabled(timeout: 5))
+        done.tap()
+        XCTAssertTrue(birth.waitForExistence(timeout: 5))
+        XCTAssertTrue((birth.value as? String)?.contains("1990") ?? false, String(describing: birth.value))
+    }
+
+    /// Editor: dates open on a sensible day and typed dates are normalised by the core; Cancel only asks when
+    /// something changed; protection is changed from its own sheet, not a lock on every row.
+    func testEditorDatesCancelAndProtection() {
+        let app = launch(reset: true)
+        onboard(app)
+        addManually(.passport, in: app)
+
+        // Nothing changed: Cancel closes without asking.
+        app.buttons["cancelEditing"].tap()
+        XCTAssertTrue(app.buttons["addDocument"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Discard Changes"].exists)
+
+        addManually(.passport, in: app)
+        let expiry = app.buttons["field.expiry_date"]
+        scrollTo(expiry, in: app)
+        XCTAssertEqual(expiry.value as? String, "Not set")
+        expiry.tap()
+        let wheel = app.pickerWheels.element(boundBy: 2)
+        XCTAssertTrue(wheel.waitForExistence(timeout: 5))
+        let year = Calendar.current.component(.year, from: .now)
+        XCTAssertTrue((wheel.value as? String).flatMap(Int.init).map { $0 > year } ?? false, "an expiry opens years ahead: \(String(describing: wheel.value))")
+        snapshot(app, "editor-date-picker")
+        let typed = app.textFields["typedDate"]
+        typed.tap()
+        typed.typeText("31.12.2030")
+        app.buttons["dateDone"].tap()
+        XCTAssertTrue(expiry.waitForExistence(timeout: 5))
+        XCTAssertTrue((expiry.value as? String)?.contains("2030") ?? false, "typed date normalised: \(String(describing: expiry.value))")
+
+        XCTAssertFalse(app.buttons["Protected"].exists, "no lock toggle on the rows")
+        let protection = app.buttons["protectionSettings"]
+        scrollTo(protection, in: app)
+        protection.tap()
+        XCTAssertTrue(app.navigationBars["Protected Details"].waitForExistence(timeout: 5))
+        snapshot(app, "editor-protection")
+        app.buttons["Done"].tap()
+
+        // Something changed: Cancel asks first.
+        app.buttons["cancelEditing"].tap()
+        XCTAssertTrue(app.buttons["Discard Changes"].waitForExistence(timeout: 5))
+        app.buttons["Discard Changes"].tap()
+        XCTAssertTrue(app.buttons["addDocument"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    /// iPad: the list and the chosen document side by side. Runs on iPad destinations only.
+    func testWideLayoutShowsDetailBesideList() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("iPad layout") }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = XCUIApplication()
+        app.launchEnvironment["DOCWALLET_DATA_SUFFIX"] = "UITests"
+        app.launchArguments += ["-resetTestData", "-seedScreenshotData", "-AppleLanguages", "(en)", "-AppleLocale", "en_GB"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Choose a Document"].waitForExistence(timeout: 15))
+        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Driving Licence'")).firstMatch
+        card.tap()
+        XCTAssertTrue(app.buttons["fieldRow.surname"].waitForExistence(timeout: 5), "detail beside the list")
+        XCTAssertTrue(card.isHittable, "the list stays in view")
+        XCTAssertTrue(card.isSelected)
+        snapshot(app, "ipad-split")
+    }
+
+    private enum AddType: String { case passport }
+
+    private func addManually(_ type: AddType, in app: XCUIApplication) {
+        app.buttons["addDocument"].firstMatch.tap()
+        let manual = app.buttons["add.manual"]
+        XCTAssertTrue(manual.waitForExistence(timeout: 5))
+        manual.tap()
+        let row = app.buttons["type.\(type.rawValue)"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
     }
 
     private func onboard(_ app: XCUIApplication) {
@@ -206,5 +458,12 @@ final class WalletFlowUITests: XCTestCase {
         shot.name = name
         shot.lifetime = .keepAlways
         add(shot)
+    }
+}
+
+extension XCUIElement {
+    func waitForEnabled(timeout: TimeInterval) -> Bool {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true"), object: self)
+        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
     }
 }

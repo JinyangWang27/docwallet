@@ -6,8 +6,9 @@ use docwallet_core::model::{
     AttachmentDto, AttachmentKind, DocumentDto, FieldDto, Lifecycle, PersonDto, WalletDto,
 };
 use docwallet_core::{
-    Date, DocumentCategory, DocumentTemplate, DocumentType, ExpiryStatus, FieldDefinition, FieldKind,
-    FieldSuggestion, MrzChecks, MrzFormat, MrzResult, Sensitivity, TripValidity, ValidationIssue,
+    Date, DateFieldHint, DocumentCategory, DocumentTemplate, DocumentType, ExpiryStatus, FieldDefinition,
+    FieldKind, FieldSuggestion, MrzChecks, MrzFormat, MrzResult, Sensitivity, TripValidity, TypeDetection,
+    ValidationIssue,
 };
 
 uniffi::setup_scaffolding!("docwallet_core");
@@ -158,6 +159,19 @@ pub struct FieldSuggestion {
 }
 
 #[uniffi::remote(Record)]
+pub struct TypeDetection {
+    pub document_type: DocumentType,
+    pub confident: bool,
+}
+
+#[uniffi::remote(Record)]
+pub struct DateFieldHint {
+    pub initial: IsoDate,
+    pub earliest: Option<IsoDate>,
+    pub latest: Option<IsoDate>,
+}
+
+#[uniffi::remote(Record)]
 pub struct PersonDto {
     pub id: String,
     pub display_name: String,
@@ -243,6 +257,24 @@ pub fn core_version() -> String {
 #[uniffi::export]
 pub fn document_types() -> Vec<DocumentType> {
     DocumentType::ALL.to_vec()
+}
+
+/// The types most people add, for the top of the manual type list.
+#[uniffi::export]
+pub fn common_document_types() -> Vec<DocumentType> {
+    DocumentType::COMMON.to_vec()
+}
+
+/// The most likely type of the document in OCR text, or `None`.
+#[uniffi::export]
+pub fn detect_document_type(ocr_text: String, today: IsoDate) -> Option<TypeDetection> {
+    core::detect_document_type(&ocr_text, today)
+}
+
+/// Where a date picker opens for a field, and the days it allows.
+#[uniffi::export]
+pub fn date_field_hint(document_type: DocumentType, key: String, today: IsoDate) -> DateFieldHint {
+    core::date_field_hint(document_type, &key, today)
 }
 
 #[uniffi::export]

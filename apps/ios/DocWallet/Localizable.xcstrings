@@ -41,16 +41,6 @@
         }
       }
     },
-    "%@ is required every time you reveal or copy a protected detail, view an attachment or edit protected details.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "每次显示或复制受保护信息、查看附件或编辑受保护信息时，都需要%@。"
-          }
-        }
-      }
-    },
     "%@ isn't a readable PDF.": {
       "localizations": {
         "zh-Hans": {
@@ -373,12 +363,22 @@
         }
       }
     },
-    "A local notification on this device. Nothing is sent to a server.": {
+    "A notification on this device before the document expires.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "仅在本设备上发送本地通知，不会发送到服务器。"
+            "value": "证件到期前，在本设备上发出通知。"
+          }
+        }
+      }
+    },
+    "Add Date": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加日期"
           }
         }
       }
@@ -453,17 +453,8 @@
         }
       }
     },
-    "Add the front and back, or a multi-page PDF. Files are encrypted on this device.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "可添加正面和背面，或多页 PDF。文件在本设备上加密保存。"
-          }
-        }
-      }
-    },
     "Address": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -485,6 +476,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "所有成员、证件和附件都将从本设备永久删除。"
+          }
+        }
+      }
+    },
+    "Always protected": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "始终受保护"
           }
         }
       }
@@ -570,6 +571,7 @@
       }
     },
     "BIC / SWIFT": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -636,6 +638,7 @@
       }
     },
     "Bank": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -661,6 +664,16 @@
         }
       }
     },
+    "Best results: edges and glare are corrected for you.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "效果最佳：自动校正边缘和反光。"
+          }
+        }
+      }
+    },
     "Birth Certificate": {
       "localizations": {
         "zh-Hans": {
@@ -671,12 +684,62 @@
         }
       }
     },
+    "Bottom left corner": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左下角"
+          }
+        }
+      }
+    },
+    "Bottom right corner": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "右下角"
+          }
+        }
+      }
+    },
+    "Camera scanning isn't available on this device.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此设备不支持相机扫描。"
+          }
+        }
+      }
+    },
     "Camera scanning isn't available on this device. You can import images or PDFs, or type the details.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "此设备不支持相机扫描。你可以导入图片或 PDF，或手动输入信息。"
+          }
+        }
+      }
+    },
+    "Can't be after %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不能晚于%@"
+          }
+        }
+      }
+    },
+    "Can't be before %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不能早于%@"
           }
         }
       }
@@ -692,6 +755,7 @@
       }
     },
     "Card number": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -717,16 +781,6 @@
         }
       }
     },
-    "Card security codes (CVV/CVC) are never stored. Reminders are local notifications on this device.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "不会保存卡片安全码 (CVV/CVC)。提醒为本设备上的本地通知。"
-          }
-        }
-      }
-    },
     "Card security codes (CVV/CVC) can't be stored.": {
       "localizations": {
         "zh-Hans": {
@@ -748,6 +802,7 @@
       }
     },
     "Cardholder name": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -764,6 +819,7 @@
       }
     },
     "Categories": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -780,6 +836,7 @@
       }
     },
     "Certificate number": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -805,6 +862,46 @@
         }
       }
     },
+    "Change": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更改"
+          }
+        }
+      }
+    },
+    "Change Type": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更改类型"
+          }
+        }
+      }
+    },
+    "Change document type": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更改证件类型"
+          }
+        }
+      }
+    },
+    "Change to %@?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要更改为%@吗？"
+          }
+        }
+      }
+    },
     "Check digits don't match — please re-check": {
       "localizations": {
         "zh-Hans": {
@@ -821,6 +918,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "校验位匹配"
+          }
+        }
+      }
+    },
+    "Choose Type": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择类型"
+          }
+        }
+      }
+    },
+    "Choose a Document": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择一个证件"
           }
         }
       }
@@ -861,6 +978,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "剪贴板"
+          }
+        }
+      }
+    },
+    "Close": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭"
           }
         }
       }
@@ -925,12 +1052,32 @@
         }
       }
     },
+    "Common": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "常用"
+          }
+        }
+      }
+    },
     "Contains unexpected characters": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "包含无效字符"
+          }
+        }
+      }
+    },
+    "Continue": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续"
           }
         }
       }
@@ -951,6 +1098,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "已复制 · %lld 秒后清除"
+          }
+        }
+      }
+    },
+    "Copies the value": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制此内容"
           }
         }
       }
@@ -1055,16 +1212,6 @@
         }
       }
     },
-    "Custom fields": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自定义字段"
-          }
-        }
-      }
-    },
     "Custom…": {
       "localizations": {
         "zh-Hans": {
@@ -1075,17 +1222,8 @@
         }
       }
     },
-    "Date": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "日期"
-          }
-        }
-      }
-    },
     "Date of birth": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1102,6 +1240,7 @@
       }
     },
     "Date of expiry": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1118,6 +1257,7 @@
       }
     },
     "Date of issue": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1134,6 +1274,7 @@
       }
     },
     "Date of marriage": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1155,16 +1296,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "到期前天数"
-          }
-        }
-      }
-    },
-    "Default reminder": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "默认提醒"
           }
         }
       }
@@ -1225,6 +1356,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "详细信息和附件在本设备上加密，密钥永远不会离开本设备。"
+          }
+        }
+      }
+    },
+    "Details with a lock are encrypted on this device; the eye hides them. Copied values stay on this device and clear from the clipboard after %lld seconds, but apps you paste into keep what they receive.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "带锁的信息在本设备上加密保存，点按眼睛图标可将其隐藏。复制的内容只保留在本设备上，并在 %lld 秒后从剪贴板清除，但粘贴到其他应用中的内容会被保留。"
           }
         }
       }
@@ -1309,6 +1450,16 @@
         }
       }
     },
+    "DocWallet couldn't tell what kind of document this is. Choose its type, and the details it can read will be filled in.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "卡包无法判断这是哪种证件。请选择类型，能识别的信息会自动填入。"
+          }
+        }
+      }
+    },
     "DocWallet isn't included in iCloud or device backups. Export an encrypted backup regularly and keep the password safe — without it the backup can't be opened.": {
       "localizations": {
         "zh-Hans": {
@@ -1339,6 +1490,16 @@
         }
       }
     },
+    "Document Type": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证件类型"
+          }
+        }
+      }
+    },
     "Document expiring soon": {
       "localizations": {
         "zh-Hans": {
@@ -1350,6 +1511,7 @@
       }
     },
     "Document number": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1391,6 +1553,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "完成"
+          }
+        }
+      }
+    },
+    "Drag to move this corner of the crop": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拖动以移动裁剪框的这个角"
           }
         }
       }
@@ -1471,6 +1643,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "加密密钥不可用"
+          }
+        }
+      }
+    },
+    "Enter Manually": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手动输入"
           }
         }
       }
@@ -1591,6 +1773,16 @@
         }
       }
     },
+    "Expires %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 到期"
+          }
+        }
+      }
+    },
     "Expires today": {
       "localizations": {
         "zh-Hans": {
@@ -1612,6 +1804,7 @@
       }
     },
     "Expiry (MM/YY)": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1718,6 +1911,7 @@
       }
     },
     "Father's name": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1749,6 +1943,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "文件缺失"
+          }
+        }
+      }
+    },
+    "Files": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件"
           }
         }
       }
@@ -1832,6 +2036,7 @@
       }
     },
     "Full name": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1858,6 +2063,7 @@
       }
     },
     "Given names": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1873,22 +2079,22 @@
         }
       }
     },
+    "Got It": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "知道了"
+          }
+        }
+      }
+    },
     "Hidden": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "已隐藏"
-          }
-        }
-      }
-    },
-    "Hide %@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "隐藏%@"
           }
         }
       }
@@ -1914,6 +2120,7 @@
       }
     },
     "IBAN": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1930,6 +2137,7 @@
       }
     },
     "ID number": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -1996,6 +2204,7 @@
       }
     },
     "Insured person": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2012,6 +2221,7 @@
       }
     },
     "Insurer": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2028,6 +2238,7 @@
       }
     },
     "Insurer phone": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2054,6 +2265,7 @@
       }
     },
     "Issuing authority": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2070,6 +2282,7 @@
       }
     },
     "Issuing country": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2081,6 +2294,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "签发国"
+          }
+        }
+      }
+    },
+    "Its details appear here.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证件信息会显示在这里。"
           }
         }
       }
@@ -2126,6 +2349,7 @@
       }
     },
     "Licence number": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2142,6 +2366,7 @@
       }
     },
     "Machine-readable zone": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2178,6 +2403,7 @@
       }
     },
     "Member number": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2193,16 +2419,6 @@
         }
       }
     },
-    "More": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "更多"
-          }
-        }
-      }
-    },
     "More details (%lld)": {
       "localizations": {
         "zh-Hans": {
@@ -2213,17 +2429,8 @@
         }
       }
     },
-    "More options": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "更多选项"
-          }
-        }
-      }
-    },
     "Mother's name": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2270,6 +2477,7 @@
       }
     },
     "Nationality": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2296,6 +2504,7 @@
       }
     },
     "Network": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2351,12 +2560,32 @@
         }
       }
     },
+    "No Documents": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有证件"
+          }
+        }
+      }
+    },
     "No Documents Yet": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "还没有证件"
+          }
+        }
+      }
+    },
+    "No Matching Documents": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有符合条件的证件"
           }
         }
       }
@@ -2401,6 +2630,16 @@
         }
       }
     },
+    "No text could be read. Choose the type and enter the details; the scan is still attached.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能识别任何文字。请选择类型并填写信息，扫描件仍会作为附件保留。"
+          }
+        }
+      }
+    },
     "No text was found. Try a sharper, well-lit scan, or enter the details manually.": {
       "localizations": {
         "zh-Hans": {
@@ -2421,12 +2660,12 @@
         }
       }
     },
-    "Not protected": {
+    "Not set": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未保护"
+            "value": "未设置"
           }
         }
       }
@@ -2451,12 +2690,32 @@
         }
       }
     },
+    "Nothing has been added for this person yet.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有为此成员添加证件。"
+          }
+        }
+      }
+    },
     "Nothing has been changed or deleted. Restart the app or your device and try again. (%@)": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "没有更改或删除任何内容。请重新启动应用或设备后重试。(%@)"
+          }
+        }
+      }
+    },
+    "Nothing leaves this device. Scans and files are encrypted when you save.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所有内容都不会离开此设备。保存时扫描件和文件会被加密。"
           }
         }
       }
@@ -2472,6 +2731,7 @@
       }
     },
     "Number of entries": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2533,6 +2793,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Optic ID"
+          }
+        }
+      }
+    },
+    "Or type it, e.g. 31.12.2030": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "或直接输入，例如 31.12.2030"
           }
         }
       }
@@ -2615,6 +2885,16 @@
         }
       }
     },
+    "Page preview": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "页面预览"
+          }
+        }
+      }
+    },
     "Passport": {
       "localizations": {
         "zh-Hans": {
@@ -2626,6 +2906,7 @@
       }
     },
     "Passport number": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2672,6 +2953,7 @@
       }
     },
     "Permit number": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2688,6 +2970,7 @@
       }
     },
     "Permit type": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2714,6 +2997,7 @@
       }
     },
     "Personal number": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2729,17 +3013,18 @@
         }
       }
     },
-    "Pick Date": {
+    "Photos": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "选择日期"
+            "value": "照片"
           }
         }
       }
     },
     "Place of birth": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2773,6 +3058,7 @@
       }
     },
     "Place of marriage": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2789,6 +3075,7 @@
       }
     },
     "Policy number": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2804,6 +3091,16 @@
         }
       }
     },
+    "Preparing pages…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在准备页面…"
+          }
+        }
+      }
+    },
     "Protected": {
       "localizations": {
         "zh-Hans": {
@@ -2814,22 +3111,62 @@
         }
       }
     },
-    "Protected details are encrypted on this device. Tap the eye to hide them. Copied values stay on this device and clear from the clipboard after %lld seconds, but apps you paste into keep what they receive.": {
+    "Protected Details": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "受保护的信息在本设备上加密保存。点按眼睛图标可将其隐藏。复制的内容只保留在本设备上，并在 %lld 秒后从剪贴板清除，但粘贴到其他应用中的内容会被保留。"
+            "value": "受保护的信息"
           }
         }
       }
     },
-    "Protected details need %@ to reveal or copy. Copied values stay on this device and clear from the clipboard after %lld seconds, but apps you paste into keep what they receive.": {
+    "Protected Details…": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "受保护的信息需要%1$@才能显示或复制。复制的内容只保留在本设备上，并在 %2$lld 秒后从剪贴板清除，但已粘贴到其他应用中的内容会被保留。"
+            "value": "受保护的信息…"
+          }
+        }
+      }
+    },
+    "Protected details": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "受保护的信息"
+          }
+        }
+      }
+    },
+    "Protected details are encrypted on this device and hidden until DocWallet is unlocked. The defaults suit most people.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "受保护的信息在本设备上加密保存，在卡包解锁前不会显示。默认设置适合大多数人。"
+          }
+        }
+      }
+    },
+    "Read text": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "识别文字"
+          }
+        }
+      }
+    },
+    "Reading the document…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在识别证件…"
           }
         }
       }
@@ -2840,6 +3177,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "最近添加"
+          }
+        }
+      }
+    },
+    "Recognised from the scan": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "根据扫描件识别"
           }
         }
       }
@@ -2855,6 +3202,7 @@
       }
     },
     "Registration office": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2871,6 +3219,7 @@
       }
     },
     "Remarks": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -2932,6 +3281,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "移除字段"
+          }
+        }
+      }
+    },
+    "Removes the crop": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消裁剪"
           }
         }
       }
@@ -3006,12 +3365,42 @@
         }
       }
     },
+    "Review": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查"
+          }
+        }
+      }
+    },
+    "Rotate": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "旋转"
+          }
+        }
+      }
+    },
     "Save": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "保存"
+          }
+        }
+      }
+    },
+    "Scan it or pick a photo or PDF. DocWallet reads it on this device, works out the type and fills in the details for you to check.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫描证件，或选择照片或 PDF。卡包会在本设备上识别证件类型并填入信息，供你核对。"
           }
         }
       }
@@ -3066,12 +3455,32 @@
         }
       }
     },
+    "Search types": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索类型"
+          }
+        }
+      }
+    },
     "Security": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "安全"
+          }
+        }
+      }
+    },
+    "Sensitive details such as document numbers are protected automatically: encrypted, and hidden until DocWallet is unlocked.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证件号码等敏感信息会自动受到保护：加密保存，并在卡包解锁前隐藏。"
           }
         }
       }
@@ -3107,6 +3516,7 @@
       }
     },
     "Sex": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3122,12 +3532,32 @@
         }
       }
     },
+    "Show Full Screen": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全屏显示"
+          }
+        }
+      }
+    },
     "Show Protected Details": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "显示受保护的信息"
+          }
+        }
+      }
+    },
+    "Show documents of": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示谁的证件"
           }
         }
       }
@@ -3173,6 +3603,7 @@
       }
     },
     "Spouse": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3184,6 +3615,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "配偶"
+          }
+        }
+      }
+    },
+    "Start with the document": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从证件开始"
           }
         }
       }
@@ -3204,6 +3645,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "仅保存在本设备上。无需账户，无跟踪。"
+          }
+        }
+      }
+    },
+    "Straightening pages…": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在校正页面…"
           }
         }
       }
@@ -3229,6 +3680,7 @@
       }
     },
     "Surname": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3260,6 +3712,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "“跟随系统”使用 iPhone 的语言设置。"
+          }
+        }
+      }
+    },
+    "Tap a detail to copy it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点按某项信息即可复制。"
+          }
+        }
+      }
+    },
+    "Text is read": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会识别文字"
+          }
+        }
+      }
+    },
+    "Text is read from %lld of %lld pages. Tap a page to review it.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将从 %2$lld 页中的 %1$lld 页识别文字。点按页面可查看。"
+          }
+        }
+      }
+    },
+    "Text isn't read": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不识别文字"
           }
         }
       }
@@ -3354,6 +3846,16 @@
         }
       }
     },
+    "These details will be removed: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以下信息将被移除：%@"
+          }
+        }
+      }
+    },
     "This also deletes their %lld documents and attachments from this device.": {
       "localizations": {
         "en": {
@@ -3392,6 +3894,16 @@
         }
       }
     },
+    "This happens on this device.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "识别只在本设备上进行。"
+          }
+        }
+      }
+    },
     "This item is damaged or missing and can't be opened. Nothing else is affected.": {
       "localizations": {
         "zh-Hans": {
@@ -3418,6 +3930,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "标题"
+          }
+        }
+      }
+    },
+    "Top left corner": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "左上角"
+          }
+        }
+      }
+    },
+    "Top right corner": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "右上角"
           }
         }
       }
@@ -3582,16 +4114,6 @@
         }
       }
     },
-    "Used for new documents. You can change it for each document.": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用于新证件。可为每份证件单独更改。"
-          }
-        }
-      }
-    },
     "Valid": {
       "localizations": {
         "zh-Hans": {
@@ -3613,6 +4135,7 @@
       }
     },
     "Valid from": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3629,6 +4152,7 @@
       }
     },
     "Valid until": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3685,6 +4209,7 @@
       }
     },
     "Visa number": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3701,6 +4226,7 @@
       }
     },
     "Visa type": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
@@ -3736,22 +4262,22 @@
         }
       }
     },
+    "Whole Page": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整页"
+          }
+        }
+      }
+    },
     "Wrong password, or the backup is damaged.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "密码错误，或备份已损坏。"
-          }
-        }
-      }
-    },
-    "YYYY-MM-DD": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "YYYY-MM-DD"
           }
         }
       }

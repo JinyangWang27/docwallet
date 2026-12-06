@@ -49,6 +49,8 @@ enum AppBootstrap {
                     ProcessInfo.processInfo.environment["DOCWALLET_DATA_SUFFIX"] != nil
                 {
                     try? FileManager.default.removeItem(at: location.root)
+                    // One-time tips show again in a reset test run.
+                    UserDefaults.standard.removeObject(forKey: AppSettings.protectionTipDismissedKey)
                 }
             #endif
             try location.prepare()

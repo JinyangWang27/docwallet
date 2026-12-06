@@ -4,49 +4,6 @@ import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Picks a document type, then opens the editor.
-struct AddDocumentView: View {
-    @Environment(\.dismiss) private var dismiss
-    @Query(sort: \Holder.createdAt) private var holders: [Holder]
-    let preferredHolderID: UUID?
-    @State private var draft: DocumentDraft?
-
-    var body: some View {
-        if let draft {
-            DocumentEditorView(draft: draft)
-        } else {
-            NavigationStack {
-                List {
-                    ForEach(DocumentCategory.all) { category in
-                        let types = DocumentType.all.filter { $0.category == category }
-                        Section(category.localizedName) {
-                            ForEach(types) { type in
-                                Button {
-                                    let preferred = holders.first { $0.id == preferredHolderID }?.id
-                                    draft = DocumentDraft(
-                                        type: type, holderID: preferred ?? holders.first?.id,
-                                        defaultReminderDays: AppSettings.defaultReminderDays(for: type))
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        DocumentIcon(type: type, size: 32)
-                                        Text(type.localizedName).foregroundStyle(.primary)
-                                    }
-                                }
-                                .accessibilityIdentifier("type.\(type.rawValue)")
-                            }
-                        }
-                    }
-                }
-                .navigationTitle("Add Document")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                }
-            }
-        }
-    }
-}
-
 struct SuggestionResult: Identifiable {
     let id = UUID()
     let suggestions: [FieldSuggestion]
@@ -90,6 +47,12 @@ struct DocumentEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \Holder.createdAt) private var holders: [Holder]
     @Bindable var draft: DocumentDraft
+    /// What the add flow already filled in from its scan, shown when the editor opens.
+    var initialStatus: AutofillStatus?
+    /// Suggestions the add flow couldn't apply by itself (different cards), shown for review when it opens.
+    var initialSuggestions: SuggestionResult?
+    /// The type was worked out from the scan, so say so beside it.
+    var detectedType = false
 
     @State private var photoItems: [PhotosPickerItem] = []
     @State private var showingScanner = false
@@ -106,6 +69,15 @@ struct DocumentEditorView: View {
     /// Template fields shown under Details: primary ones plus any holding a value. Worked out when the editor
     /// opens and after each scan, never while typing, so rows don't jump.
     @State private var upfrontIDs: Set<UUID> = []
+    @State private var appeared = false
+    @State private var showingTypes = false
+    /// A type change waiting for the user to accept losing the values the new type has no field for.
+    @State private var pendingType: DocumentType?
+    @State private var typeWasDetected = false
+    @State private var reviewing: ImportReviewModel?
+    @State private var showingProtection = false
+    /// What the draft held when the editor opened, so Cancel only asks when something changed.
+    @State private var initialSignature: [String]?
 
     private var isNew: Bool { draft.existingID == nil }
     private var moreCount: Int { draft.fields.filter { !$0.isCustom && !upfrontIDs.contains($0.id) }.count }
@@ -117,10 +89,18 @@ struct DocumentEditorView: View {
     }
     private var hasNewAttachments: Bool { draft.attachments.contains { $0.newData != nil } }
 
+    /// Whether Cancel would lose anything: an edit since the editor opened, or for a new document anything
+    /// at all (a scan, its details) beyond the empty template.
+    private var hasChanges: Bool {
+        if let initialSignature, draft.contentSignature != initialSignature { return true }
+        return isNew && (!draft.attachments.isEmpty || draft.fields.contains { !$0.value.isEmpty })
+    }
+
     var body: some View {
         NavigationStack {
             Form {
                 Section {
+                    typeRow
                     TextField("Title", text: $draft.title)
                         .accessibilityIdentifier("documentTitle")
                     Picker("Holder", selection: $draft.holderID) {
@@ -133,52 +113,69 @@ struct DocumentEditorView: View {
                         Toggle("Remember “\(name)” as another name for \(holder.name)", isOn: $draft.remembersScannedName)
                             .font(.subheadline)
                     }
-                } header: {
-                    Label(draft.type.localizedName, systemImage: draft.type.symbol)
                 }
 
                 attachmentsSection
 
-                Section("Details") {
+                Section {
                     ForEach($draft.fields) { $field in
-                        if !field.isCustom && upfrontIDs.contains(field.id) {
-                            FieldEditorRow(field: $field, lockable: !draft.isDateIndexField(field))
-                        }
+                        if !field.isCustom && upfrontIDs.contains(field.id) { row($field) }
                     }
                     // Custom fields are always the user's own, so they stay in view.
                     ForEach($draft.fields) { $field in
                         if field.isCustom {
-                            FieldEditorRow(field: $field, lockable: true) {
-                                draft.fields.removeAll { $0.id == field.id }
-                            }
+                            row($field) { draft.fields.removeAll { $0.id == field.id } }
                         }
+                    }
+                    Button { draft.addCustomField() } label: { Label("Add Field", systemImage: "plus") }
+                        .accessibilityIdentifier("addField")
+                } header: {
+                    Text("Details")
+                } footer: {
+                    Text("Card security codes (CVV/CVC) are never stored.")
+                }
+
+                if draft.template.expiryDateKey != nil {
+                    Section {
+                        ReminderDaysPicker(title: "Remind me", days: $draft.reminderDays, allowsOff: true) {
+                            Text("\($0) days before expiry")
+                        }
+                    } footer: {
+                        Text("A notification on this device before the document expires.")
                     }
                 }
 
                 Section {
-                    DisclosureGroup(isExpanded: $showingMore) {
-                        ForEach($draft.fields) { $field in
-                            if !field.isCustom && !upfrontIDs.contains(field.id) {
-                                FieldEditorRow(field: $field, lockable: !draft.isDateIndexField(field))
+                    if moreCount > 0 {
+                        DisclosureGroup(isExpanded: $showingMore) {
+                            ForEach($draft.fields) { $field in
+                                if !field.isCustom && !upfrontIDs.contains(field.id) { row($field) }
                             }
+                        } label: {
+                            Text("More details (\(moreCount))")
                         }
-                        Button { draft.addCustomField() } label: { Label("Add Field", systemImage: "plus") }
-                        if draft.template.expiryDateKey != nil {
-                            ReminderDaysPicker(title: "Remind me", days: $draft.reminderDays, allowsOff: true) {
-                                Text("\($0) days before expiry")
-                            }
-                        }
-                    } label: {
-                        Text(moreCount > 0 ? "More details (\(moreCount))" : "More options")
+                        .accessibilityIdentifier("moreDetails")
                     }
-                    .accessibilityIdentifier("moreDetails")
+                    Button { showingProtection = true } label: {
+                        Label("Protected Details…", systemImage: "lock")
+                    }
+                    .accessibilityIdentifier("protectionSettings")
                 } footer: {
-                    if showingMore {
-                        Text("Card security codes (CVV/CVC) are never stored. Reminders are local notifications on this device.")
-                    }
+                    Text("Sensitive details such as document numbers are protected automatically: encrypted, and hidden until DocWallet is unlocked.")
                 }
             }
-            .onAppear(perform: refreshUpfront)
+            .sheet(isPresented: $showingProtection) {
+                ProtectionSettingsView(draft: draft)
+            }
+            .onAppear {
+                refreshUpfront()
+                guard !appeared else { return }
+                appeared = true
+                initialSignature = draft.contentSignature
+                typeWasDetected = detectedType
+                autofillStatus = initialStatus
+                suggestionResult = initialSuggestions
+            }
             // Collapsing "More details" must not hide what the user just typed there.
             .onChange(of: showingMore) { _, open in if !open { refreshUpfront() } }
             // A scan fills fields in one go: move them into view then.
@@ -187,10 +184,11 @@ struct DocumentEditorView: View {
             .scrollDismissesKeyboard(.interactively)
             .navigationTitle(isNew ? "New Document" : "Edit Document")
             .navigationBarTitleDisplayMode(.inline)
-            .interactiveDismissDisabled()
+            .interactiveDismissDisabled(hasChanges)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { confirmDiscard = true }
+                    Button("Cancel") { if hasChanges { confirmDiscard = true } else { dismiss() } }
+                        .accessibilityIdentifier("cancelEditing")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", action: save)
@@ -213,9 +211,40 @@ struct DocumentEditorView: View {
                 .ignoresSafeArea()
             }
             .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.image, .pdf], allowsMultipleSelection: true) {
-                if importFiles($0) { autofill() }
+                importFiles($0)
             }
             .onChange(of: photoItems) { _, items in loadPhotos(items) }
+            .sheet(item: $reviewing) { model in
+                NavigationStack {
+                    ImportReviewView(model: model) {
+                        reviewing = nil
+                    } onDone: { reviewed in
+                        reviewing = nil
+                        add(reviewed)
+                    }
+                }
+                .interactiveDismissDisabled()
+            }
+            .sheet(isPresented: $showingTypes) {
+                NavigationStack {
+                    DocumentTypeList(current: draft.type) { changeType(to: $0) }
+                        .navigationTitle("Document Type")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showingTypes = false } }
+                        }
+                }
+            }
+            .confirmationDialog(
+                pendingType.map { Text("Change to \($0.localizedName)?") } ?? Text(verbatim: ""),
+                isPresented: Binding(get: { pendingType != nil }, set: { if !$0 { pendingType = nil } }),
+                titleVisibility: .visible, presenting: pendingType
+            ) { type in
+                Button("Change Type", role: .destructive) { retype(to: type) }
+                    .accessibilityIdentifier("confirmChangeType")
+            } message: { type in
+                Text("These details will be removed: \(draft.valuesLost(byRetypingTo: type).joined(separator: ", "))")
+            }
             .sheet(item: $suggestionResult) { result in
                 SuggestionsView(result: result, type: draft.type) {
                     draft.applyScan($0, holders: holders)
@@ -228,6 +257,53 @@ struct DocumentEditorView: View {
                 Text(errorMessage ?? "")
             }
         }
+    }
+
+    private func row(_ field: Binding<DraftField>, onDelete: (() -> Void)? = nil) -> some View {
+        FieldEditorRow(field: field, documentType: draft.type, onDelete: onDelete)
+    }
+
+    /// The type, and for a new document a way to change it (a wrong guess from the scan, or a wrong pick).
+    private var typeRow: some View {
+        HStack(spacing: 12) {
+            DocumentIcon(type: draft.type, size: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(draft.type.localizedName).font(.headline)
+                if typeWasDetected {
+                    Text("Recognised from the scan").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            if isNew {
+                Button("Change") { showingTypes = true }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .accessibilityLabel(Text("Change document type"))
+                    .accessibilityIdentifier("changeType")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("documentType")
+    }
+
+    private func changeType(to type: DocumentType) {
+        showingTypes = false
+        guard type != draft.type else { return }
+        if draft.valuesLost(byRetypingTo: type).isEmpty {
+            retype(to: type)
+        } else {
+            pendingType = type
+        }
+    }
+
+    private func retype(to type: DocumentType) {
+        pendingType = nil
+        draft.retype(to: type, defaultReminderDays: AppSettings.defaultReminderDays(for: type))
+        typeWasDetected = false
+        upfrontIDs = []
+        refreshUpfront()
+        // Read the scans again for the new type's fields (the text itself is kept, so this is quick).
+        if hasNewAttachments { autofill() }
     }
 
     private var attachmentsSection: some View {
@@ -301,46 +377,33 @@ struct DocumentEditorView: View {
         importingPhotos = true
         Task {
             defer { importingPhotos = false }
-            var added = false
-            for item in items {
-                guard let data = try? await item.loadTransferable(type: Data.self),
-                    let jpeg = ImageProcessing.normalizedJPEG(data)
-                else {
-                    errorMessage = String(localized: "One of the photos couldn't be read.")
-                    continue
-                }
-                addAttachment(jpeg, kind: .image, pageCount: 1)
-                added = true
-            }
+            let (sources, failed) = await ImportLoader.load(items)
             photoItems = []
-            if added { autofill() }
+            if failed { errorMessage = String(localized: "One of the photos couldn't be read.") }
+            received(sources)
         }
     }
 
-    /// Returns whether anything was added.
-    private func importFiles(_ result: Result<[URL], Error>) -> Bool {
-        guard case .success(let urls) = result else { return false }
-        let before = draft.attachments.count
-        for url in urls {
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else {
-                errorMessage = String(localized: "\(url.lastPathComponent) couldn't be read.")
-                continue
-            }
-            if UTType(filenameExtension: url.pathExtension)?.conforms(to: .pdf) == true {
-                guard let pages = ImageProcessing.pdfPageCount(data) else {
-                    errorMessage = String(localized: "\(url.lastPathComponent) isn't a readable PDF.")
-                    continue
-                }
-                addAttachment(data, kind: .pdf, pageCount: pages)
-            } else if let jpeg = ImageProcessing.normalizedJPEG(data) {
-                addAttachment(jpeg, kind: .image, pageCount: 1)
-            } else {
-                errorMessage = String(localized: "\(url.lastPathComponent) isn't a supported image.")
-            }
+    private func importFiles(_ result: Result<[URL], Error>) {
+        guard case .success(let urls) = result else { return }
+        let (sources, failures) = ImportLoader.load(urls)
+        if !failures.isEmpty { errorMessage = failures.joined(separator: "\n") }
+        received(sources)
+    }
+
+    /// Photos and files go through the review before they are attached and read.
+    private func received(_ sources: [ImportSource]) {
+        guard !sources.isEmpty else { return }
+        reviewing = ImportReviewModel(sources: sources)
+    }
+
+    private func add(_ imports: [ReviewedImport]) {
+        for item in imports {
+            var attachment = item.attachment
+            attachment.label = draft.nextAttachmentLabel(for: item.kind)
+            draft.attachments.append(attachment)
         }
-        return draft.attachments.count > before
+        if !imports.isEmpty { autofill() }
     }
 
     /// Review sheet: every suggestion, including ones that differ from what the user entered.
@@ -371,9 +434,14 @@ struct DocumentEditorView: View {
         let attachments = draft.attachments.filter { $0.newData != nil }
         let ids = Set(attachments.map(\.id))
         let type = draft.type
+        let cached = draft.recognizedTexts
         recognition = Task {
-            let result = await OCRService.suggestions(from: attachments, for: type, today: ISODay.today)
+            let today = ISODay.today
+            let texts = await OCRService.texts(for: attachments, cached: cached, today: today)
             guard !Task.isCancelled else { return }
+            draft.recognizedTexts.merge(texts) { _, new in new }
+            let result = OCRService.suggestions(
+                texts: attachments.map { texts[$0.id] ?? "" }, for: type, today: today)
             recognizing = false
             guard Set(draft.attachments.filter { $0.newData != nil }.map(\.id)) == ids else { return }
             completion(result)
@@ -394,7 +462,7 @@ struct DocumentEditorView: View {
 
 struct FieldEditorRow: View {
     @Binding var field: DraftField
-    let lockable: Bool
+    let documentType: DocumentType
     var onDelete: (() -> Void)?
 
     private var isProtected: Bool { field.isProtected || field.sensitivity.protectionRequired }
@@ -408,27 +476,24 @@ struct FieldEditorRow: View {
                 } else {
                     Text(field.displayLabel).font(.caption).foregroundStyle(.secondary)
                 }
+                // Protection is set from the field's sensitivity; changing it is under "Protected Details…".
+                if isProtected {
+                    Image(systemName: "lock.fill")
+                        .imageScale(.small)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(Text("Protected"))
+                }
                 if field.fromScan {
                     Text("From scan · check it").font(.caption2.weight(.semibold)).foregroundStyle(.orange)
                 }
                 Spacer()
-                // An open lock on every empty row is noise: offer it once there is a value to protect.
-                if lockable && (isProtected || !field.value.isEmpty) {
-                    Button {
-                        field.isProtected.toggle()
-                    } label: {
-                        Image(systemName: isProtected ? "lock.fill" : "lock.open")
-                            .foregroundStyle(isProtected ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                    }
-                    .disabled(field.sensitivity.protectionRequired)
-                    .accessibilityLabel(isProtected ? Text("Protected") : Text("Not protected"))
-                }
                 if let onDelete {
                     Button(role: .destructive, action: onDelete) { Image(systemName: "minus.circle.fill") }
+                        .buttonStyle(.borderless)
                         .accessibilityLabel(Text("Remove field"))
                 }
             }
-            .buttonStyle(.borderless)
             input
             if field.hasForbiddenLabel {
                 Text("Card security codes can't be stored.").font(.caption).foregroundStyle(.red)
@@ -443,7 +508,10 @@ struct FieldEditorRow: View {
     private var input: some View {
         switch field.kind {
         case .date:
-            DateFieldInput(value: $field.value)
+            DateFieldInput(
+                value: $field.value, label: field.displayLabel,
+                hint: dateFieldHint(documentType: documentType, key: field.key, today: ISODay.today),
+                identifier: "field.\(field.key)")
         case .sex:
             Picker(field.displayLabel, selection: $field.value) {
                 Text("—").tag("")
@@ -484,43 +552,172 @@ struct FieldEditorRow: View {
     }
 }
 
-/// Optional civil date: empty until set, then a compact picker. The picker only replaces the text field once
-/// the value is a complete, real `YYYY-MM-DD` day, so typing is never interrupted; other typed forms
-/// (`DD.MM.YYYY`, `2030-1-5`) are normalized by the core when typing ends.
+/// An optional civil date, shown as a button with the date (or "Add Date"). It opens a picker on a sensible
+/// day for the field (from the core: a birth date years back, an expiry years ahead), limited to the days the
+/// field allows. The date can also be typed in any form the core reads (`DD.MM.YYYY`, `2030-1-5`…).
 struct DateFieldInput: View {
     @Binding var value: String
-    @FocusState private var focused: Bool
+    let label: String
+    let hint: DateFieldHint
+    var identifier = ""
+    @State private var editing = false
 
     var body: some View {
-        if let date = ISODay.date(from: value) {
-            HStack {
-                DatePicker(
-                    "Date", selection: Binding(get: { date }, set: { value = ISODay.string(from: $0) }),
-                    displayedComponents: .date
-                )
-                .labelsHidden()
-                Spacer()
+        HStack {
+            Button {
+                editing = true
+            } label: {
+                if value.isEmpty {
+                    Label("Add Date", systemImage: "calendar.badge.plus")
+                } else {
+                    Text(ISODay.date(from: value).map { $0.formatted(date: .long, time: .omitted) } ?? value)
+                        .foregroundStyle(.primary)
+                }
+            }
+            .buttonStyle(.borderless)
+            // A set date reads as a value; only "Add Date" looks like an action.
+            .tint(value.isEmpty ? Color.accentColor : Color.primary)
+            .accessibilityLabel(Text(label))
+            .accessibilityValue(value.isEmpty ? Text("Not set") : Text(ISODay.display(value)))
+            .accessibilityIdentifier(identifier)
+            Spacer()
+            if !value.isEmpty {
                 Button { value = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
                     .buttonStyle(.borderless)
                     .accessibilityLabel(Text("Clear date"))
             }
-        } else {
-            HStack {
-                TextField("YYYY-MM-DD", text: $value)
-                    .keyboardType(.numbersAndPunctuation)
-                    .autocorrectionDisabled()
-                    .focused($focused)
-                    .onSubmit(normalize)
-                    .onChange(of: focused) { _, isFocused in if !isFocused { normalize() } }
-                Button("Pick Date") { value = ISODay.today }
-                    .buttonStyle(.borderless)
+        }
+        .sheet(isPresented: $editing) {
+            DatePickerSheet(value: $value, label: label, hint: hint)
+                .presentationDetents([.medium, .large])
+        }
+    }
+}
+
+private struct DatePickerSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Binding var value: String
+    let label: String
+    let hint: DateFieldHint
+    @State private var picked = Date.now
+    @State private var typed = ""
+    @FocusState private var typing: Bool
+
+    /// The allowed days, unless the current value lies outside them (a scan, an old entry): it must still show.
+    private var range: ClosedRange<Date> {
+        let earliest = hint.earliest.flatMap(ISODay.date(from:)) ?? .distantPast
+        let latest = hint.latest.flatMap(ISODay.date(from:)) ?? .distantFuture
+        guard earliest <= picked, picked <= latest else { return .distantPast ... .distantFuture }
+        return earliest ... latest
+    }
+
+    private var typedDate: String? {
+        let normalized = normalizeField(kind: .date, value: typed)
+        return ISODay.date(from: normalized) == nil ? nil : normalized
+    }
+
+    /// Why a typed day is outside the days the wheel allows, or `nil`. Typing the current value again is fine
+    /// even when it lies outside them (a scan, an old entry).
+    private var typedRangeIssue: Text? {
+        guard let typedDate, typedDate != value, let day = ISODay.date(from: typedDate) else { return nil }
+        if let latest = hint.latest, let last = ISODay.date(from: latest), day > last {
+            return Text("Can't be after \(ISODay.display(latest))")
+        }
+        if let earliest = hint.earliest, let first = ISODay.date(from: earliest), day < first {
+            return Text("Can't be before \(ISODay.display(earliest))")
+        }
+        return nil
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    DatePicker(label, selection: $picked, in: range, displayedComponents: .date)
+                        .datePickerStyle(.wheel)
+                        .labelsHidden()
+                        .frame(maxWidth: .infinity)
+                        .accessibilityIdentifier("datePicker")
+                }
+                Section {
+                    TextField("Or type it, e.g. 31.12.2030", text: $typed)
+                        .keyboardType(.numbersAndPunctuation)
+                        .autocorrectionDisabled()
+                        .focused($typing)
+                        .onSubmit(useTyped)
+                        .accessibilityIdentifier("typedDate")
+                } footer: {
+                    if !typed.isEmpty && typedDate == nil {
+                        Text("Not a valid date").foregroundStyle(.orange)
+                    } else if let typedRangeIssue {
+                        typedRangeIssue.foregroundStyle(.orange)
+                    }
+                }
+            }
+            .navigationTitle(label)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        if !typed.isEmpty { useTyped() } else {
+                            value = ISODay.string(from: picked)
+                            dismiss()
+                        }
+                    }
+                    .disabled(!typed.isEmpty && (typedDate == nil || typedRangeIssue != nil))
+                    .accessibilityIdentifier("dateDone")
+                }
+            }
+            .onAppear {
+                picked = ISODay.date(from: value) ?? ISODay.date(from: hint.initial) ?? .now
             }
         }
     }
 
-    private func normalize() {
-        let normalized = normalizeField(kind: .date, value: value)
-        if normalized != value { value = normalized }
+    private func useTyped() {
+        guard let typedDate, typedRangeIssue == nil else { return }
+        value = typedDate
+        dismiss()
+    }
+}
+
+/// Where protection can be changed: each detail's lock, defaulted from its sensitivity. Highly sensitive
+/// details are always protected; issue and expiry dates never are (they drive the index and reminders).
+struct ProtectionSettingsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @Bindable var draft: DocumentDraft
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach($draft.fields) { $field in
+                        if !draft.isDateIndexField(field) && (!field.value.isEmpty || field.isCustom || field.isProtected) {
+                            Toggle(isOn: Binding(
+                                get: { field.isProtected || field.sensitivity.protectionRequired },
+                                set: { field.isProtected = $0 })
+                            ) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(field.displayLabel.isEmpty ? String(localized: "Custom field") : field.displayLabel)
+                                    if field.sensitivity.protectionRequired {
+                                        Text("Always protected").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                            .disabled(field.sensitivity.protectionRequired)
+                        }
+                    }
+                } footer: {
+                    Text("Protected details are encrypted on this device and hidden until DocWallet is unlocked. The defaults suit most people.")
+                }
+            }
+            .navigationTitle("Protected Details")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
     }
 }
 
