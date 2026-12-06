@@ -20,7 +20,8 @@ generates Swift bindings with UniFFI and writes them into the local package
 - `Holder` — id, name, notes → documents (cascade).
 - `Document` — id, type, title, holder, issue/expiry date (plaintext index metadata), reminder, timestamps → fields, attachments (cascade).
 - `DocumentField` — key, label, kind, `isProtected`; `plainValue` for unprotected values, `sealedValue` (AES-GCM) for protected ones. Protected values are never in plaintext storage or search.
-- `Attachment` — id, kind (image/pdf), label (front/back/page), byte count. The content lives in an AES-GCM encrypted file `Attachments/<id>.dwenc`, `NSFileProtectionComplete`, excluded from backup.
+- `DocumentVersion` — id, kind (original/attestation/translation/certified copy/other, names from the core), optional BCP 47 language and short label, sort index. Pages only: fields, dates and reminders stay on the document. A document has at least one; data from before versions migrates to one Original version whose id is the document's (`DocWalletMigrationPlan`, the core's `legacy_version`).
+- `Attachment` — id, version, kind (image/pdf), label (front/back/page), byte count. The content lives in an AES-GCM encrypted file `Attachments/<id>.dwenc`, `NSFileProtectionComplete`, excluded from backup.
 
 Search covers title, type and holder name only.
 

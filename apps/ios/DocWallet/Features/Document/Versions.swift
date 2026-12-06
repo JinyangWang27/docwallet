@@ -135,8 +135,11 @@ struct VersionDescriptionSections: View {
                 }
             }
             .accessibilityIdentifier("versionLanguage")
-            TextField("Label (optional)", text: $label, prompt: Text("e.g. MOFA attestation"))
-                .accessibilityIdentifier("versionLabel")
+            LabeledContent("Label (optional)") {
+                TextField("Label (optional)", text: $label, prompt: Text("e.g. MOFA attestation"))
+                    .multilineTextAlignment(.trailing)
+                    .accessibilityIdentifier("versionLabel")
+            }
         } footer: {
             Text("The details of the document are shared by all its versions.")
         }
