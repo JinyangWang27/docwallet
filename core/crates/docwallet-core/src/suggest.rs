@@ -33,23 +33,24 @@ pub fn suggest_fields(document_type: DocumentType, ocr_text: &str, today: Date) 
             push_mrz(&m, &mut push);
         }
     }
-    // Chinese resident ID card, and Chinese driving licence, whose number is the holder's resident ID number:
-    // after the MRZ (whose values win), before unverified labels.
-    if matches!(
-        document_type,
-        DocumentType::NationalId | DocumentType::DrivingLicence
-    ) {
-        if let Some((number, birth)) = find_cn_resident_id(ocr_text, today) {
-            // The 17th digit is odd for men and even for women.
-            let sex = if (number.as_bytes()[16] - b'0') % 2 == 1 {
-                "M"
-            } else {
-                "F"
-            };
-            push("document_number", number, true);
-            push("date_of_birth", birth.to_string(), true);
-            push("sex", sex.into(), true);
-        }
+    // Chinese resident ID card, and Chinese driving licence, whose number (证号) is the holder's resident ID
+    // number: after the MRZ (whose values win), before unverified labels. On a licence only a number printed
+    // as its 证号 counts; any other is the ID card of supporting material, not the licence number.
+    let cn_id = match document_type {
+        DocumentType::NationalId => find_cn_resident_id(ocr_text, today),
+        DocumentType::DrivingLicence => find_cn_licence_number(ocr_text, today),
+        _ => None,
+    };
+    if let Some((number, birth)) = cn_id {
+        // The 17th digit is odd for men and even for women.
+        let sex = if (number.as_bytes()[16] - b'0') % 2 == 1 {
+            "M"
+        } else {
+            "F"
+        };
+        push("document_number", number, true);
+        push("date_of_birth", birth.to_string(), true);
+        push("sex", sex.into(), true);
     }
     // A name after "姓名" (Chinese ID cards, licences). After the MRZ, whose names win.
     if let Some(name) = find_cn_name(ocr_text) {
@@ -955,6 +956,16 @@ pub(crate) fn find_cn_resident_id(text: &str, today: Date) -> Option<(String, Da
     })
 }
 
+/// A resident ID number printed after a Chinese driving licence's number label 证号 on the same line. The
+/// "证号" inside "身份证号码" (an ID card's caption) is not that label.
+fn find_cn_licence_number(text: &str, today: Date) -> Option<(String, Date)> {
+    text.lines().find_map(|line| {
+        line.match_indices("证号")
+            .filter(|(p, _)| !line[..*p].ends_with("身份"))
+            .find_map(|(p, label)| find_cn_resident_id(&line[p + label.len()..], today))
+    })
+}
+
 /// Labels printed on Chinese documents. A name never runs into one of them.
 const CN_LABELS: &[&str] = &[
     "性别",
@@ -1631,12 +1642,31 @@ mod tests {
         // Only for national ID cards and driving licences (whose number is the resident ID number).
         let s = suggest_fields(DocumentType::Passport, &id, today());
         assert!(s.is_empty(), "{s:?}");
-        let s = suggest_fields(DocumentType::DrivingLicence, &id, today());
+        let s = suggest_fields(DocumentType::DrivingLicence, &format!("证号 {id}"), today());
         assert!(
             s.iter()
                 .any(|x| x.key == "document_number" && x.value == id && x.verified),
             "{s:?}"
         );
+    }
+
+    #[test]
+    fn licence_number_is_not_a_supporting_resident_id() {
+        // A licence imported with the holder's ID card: the ID card's number is not the licence number.
+        let id = cn_id("19900307", "123");
+        let number = |ocr: &str| {
+            suggest_fields(DocumentType::DrivingLicence, ocr, today())
+                .into_iter()
+                .find(|x| x.key == "document_number")
+        };
+        let got = number(&format!("公民身份号码 {id}\nLicence Number DL1234567")).unwrap();
+        assert_eq!((got.value.as_str(), got.verified), ("DL1234567", false));
+        let got = number(&format!("{id}\n5. DL1234567")).unwrap();
+        assert_eq!((got.value.as_str(), got.verified), ("DL1234567", false));
+        assert_eq!(number(&format!("居民身份证号码 {id}")), None);
+        // The same number printed as the licence's 证号 is its number.
+        let got = number(&format!("公民身份号码 {id}\n证号 {id}")).unwrap();
+        assert_eq!((got.value, got.verified), (id, true));
     }
 
     #[test]

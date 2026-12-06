@@ -266,9 +266,10 @@ final class DocumentDraft: Identifiable {
         scanPickedHolder = false
     }
 
-    /// Remembers the holder chosen before the first of a run of scan picks, so `retype` can go back to it.
+    /// Remembers the holder chosen before the first of a run of scan picks, so `retype` can go back to it. No
+    /// holder (the proposed new person, chosen again in the picker) is no fallback: the last one is kept.
     private func pickHolderFromScan(_ id: UUID?) {
-        if !holderIsFromScan { holderBeforeScan = holderID }
+        if !holderIsFromScan { holderBeforeScan = holderID ?? holderBeforeScan }
         holderID = id
         holderFromScan = id
         scanPickedHolder = true

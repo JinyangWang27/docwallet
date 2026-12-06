@@ -70,6 +70,22 @@ final class AddFlowTests: XCTestCase {
         XCTAssertTrue(draft.canSave)
     }
 
+    func testRescanAfterChoosingTheProposedPersonAgainKeepsTheHolderBeforeTheScan() {
+        let chosen = Holder(name: "Erik Eriksson")
+        let scan = suggestFields(documentType: .passport, ocrText: Fixture.mrz, today: "2026-01-01")
+        let draft = DocumentDraft(type: .passport, holderID: chosen.id, defaultReminderDays: 180)
+        draft.applyScan(scan, holders: [chosen])
+        XCTAssertNotNil(draft.newHolderName, "the scanned name proposes a new person")
+        draft.chooseHolder(chosen.id)
+        draft.chooseHolder(nil)  // back to the proposed person
+        draft.applyScan(scan, holders: [chosen])
+
+        draft.retype(to: .bankCard, defaultReminderDays: nil)
+
+        XCTAssertEqual(draft.holderID, chosen.id)
+        XCTAssertTrue(draft.canSave)
+    }
+
     func testRetypeDroppingTheScannedNameRestoresTheHolderBeforeAMatch() {
         let chosen = Holder(name: "Erik Eriksson")
         let anna = Holder(name: "Anna Maria Eriksson")
