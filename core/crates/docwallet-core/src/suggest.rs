@@ -142,6 +142,31 @@ const FULL_NAME_TYPES: [DocumentType; 3] = [
 /// Labels of a whole name. English first: a Latin name is what the name fields hold.
 const FULL_NAME_LABELS: [&str; 3] = ["name", "الاسم", "الإسم"];
 
+/// Arabic labels of other fields on UAE cards. A row holding one is a label row, not the Arabic name, and
+/// Arabic text after a "Name" row that is not one of them is a value.
+const ARABIC_FIELD_LABELS: &[&str] = &[
+    "الجنسية",
+    "الجنس",
+    "الميلاد",
+    "الإصدار",
+    "الاصدار",
+    "الانتهاء",
+    "الإنتهاء",
+    "رقم",
+    "المهنة",
+    "العنوان",
+    "التوقيع",
+    "فصيلة",
+    "مكان",
+    "تاريخ",
+];
+
+/// Whether `s` holds an Arabic label of another field.
+fn has_arabic_field_label(s: &str) -> bool {
+    s.split(|c: char| !c.is_alphabetic())
+        .any(|w| ARABIC_FIELD_LABELS.contains(&w))
+}
+
 /// Words of other fields' labels that are never part of a name: a row holding one is a label, not the
 /// name (e.g. "Nationality" below an empty "Name" row).
 const NOT_NAME_WORDS: &[&str] = &[
@@ -199,7 +224,10 @@ fn find_full_name(text: &str) -> Option<String> {
         let n = all.iter().position(|w| is_label_word(w)).unwrap_or(all.len());
         // A label with no value after it on the row ends a header row of labels ("Name Sex Nationality",
         // which OCR may read as "Name Dron Nationality"): not a name followed by another field's value.
-        let value_after = s[end..].chars().any(|c| latin(c) || c.is_ascii_digit());
+        // An Arabic value counts ("Nationality: الإمارات"); an Arabic label doesn't.
+        let after = &s[end..];
+        let value_after = after.chars().any(|c| latin(c) || c.is_ascii_digit())
+            || (after.chars().any(char::is_alphabetic) && !has_arabic_field_label(after));
         if n + 1 == all.len() && !value_after {
             return None;
         }
@@ -211,7 +239,8 @@ fn find_full_name(text: &str) -> Option<String> {
             && !has_field_label(s);
         ok.then(|| s.to_string())
     };
-    let is_label_row = |line: &str| has_field_label(line) || label_end(line).is_some();
+    let is_label_row =
+        |line: &str| has_field_label(line) || label_end(line).is_some() || has_arabic_field_label(line);
     FULL_NAME_LABELS.iter().find_map(|label| {
         lines.iter().enumerate().find_map(|(i, line)| {
             let end = full_name_label_end(line, label)?;
@@ -1684,6 +1713,15 @@ mod tests {
         assert_eq!(names(D, "Name SAMI\nNationality"), (None, Some("SAMI".into())));
         // An empty label followed on its row by another field's label: the row below is that field's value.
         assert_eq!(names(D, "Name Place of Birth\nABU DHABI"), (None, None));
+        // An Arabic label of another field below an empty "Name" row ends the search.
+        assert_eq!(names(D, "Name\nالجنسية\nUnited States"), (None, None));
+        // An Arabic value after a label on the name's row: the name before it stands.
+        assert_eq!(
+            names(D, "Name: SAMI SAMPLE Nationality: الإمارات"),
+            name("SAMPLE", "SAMI")
+        );
+        // An Arabic label after the label row's labels is still a row of labels.
+        assert_eq!(names(D, "Name Sex Nationality الجنسية\nAddress"), (None, None));
         // Tabs and non-breaking spaces between the words keep the whole name.
         assert_eq!(names(D, "Name: SAMI\tSAMPLE"), name("SAMPLE", "SAMI"));
         assert_eq!(
