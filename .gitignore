@@ -1,0 +1,4 @@
+# Per-part ignores live in core/.gitignore and apps/ios/.gitignore.
+.DS_Store
+.codegraph/
+.claude/settings.local.json
