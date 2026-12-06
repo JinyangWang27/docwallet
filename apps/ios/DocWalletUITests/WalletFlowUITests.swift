@@ -263,8 +263,10 @@ final class WalletFlowUITests: XCTestCase {
         XCTAssertTrue(cards("Driving Licence").firstMatch.exists)
         XCTAssertFalse(app.staticTexts["Recently added"].exists)
 
-        app.buttons["Leo Carter"].tap()
-        XCTAssertTrue(app.navigationBars["Leo Carter"].waitForExistence(timeout: 5))
+        let leo = app.buttons["Leo Carter"]
+        leo.tap()
+        XCTAssertTrue(leo.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        XCTAssertFalse(everyone.isSelected)
         XCTAssertFalse(cards("Driving Licence").firstMatch.exists, "Emma's licence is hidden")
         XCTAssertTrue(cards("Birth Certificate").firstMatch.exists)
         everyone.tap()

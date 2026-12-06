@@ -189,7 +189,11 @@ struct WalletView: View {
     }
 
     private var navigationTitle: Text {
-        if let holder = holders.first(where: { $0.id == holderFilter }) { Text(holder.name) } else { Text("Wallet") }
+        // The sidebar has no room for a title between its toolbar groups (it was cut to one letter);
+        // the holder chips already show whose documents are listed.
+        if isWide { return Text(verbatim: "") }
+        if let holder = holders.first(where: { $0.id == holderFilter }) { return Text(holder.name) }
+        return Text("Wallet")
     }
 
     @ToolbarContentBuilder
