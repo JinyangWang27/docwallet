@@ -285,13 +285,19 @@ pub fn detect_document_type(ocr_text: &str, today: Date) -> Option<TypeDetection
     // clearance names the passport or visa it is for below its own title, while a visa or passport that
     // mentions a clearance, a degree or a licence ("A police clearance is required") prints its own title
     // first.
+    // Of several, the one printed first (a licence that says a police clearance is needed for renewal);
+    // `WHOLE_WORD_TYPES` order breaks ties.
     let certificate = WHOLE_WORD_TYPES
         .into_iter()
-        .find(|t| mentions_type(*t))
-        .filter(|t| match other_type.and_then(first_mention) {
-            Some(other) => first_mention(*t).is_some_and(|own| own <= other),
-            None => true,
-        });
+        .enumerate()
+        .filter_map(|(i, t)| first_mention(t).map(|at| (at, i, t)))
+        .min_by_key(|&(at, i, _)| (at, i))
+        .filter(|(at, _, _)| {
+            other_type
+                .and_then(first_mention)
+                .is_none_or(|other| *at <= other)
+        })
+        .map(|(_, _, t)| t);
     // A title alone: the number's check digits back the number, not the type.
     let titled = |document_type| {
         Some(TypeDetection {
@@ -576,6 +582,12 @@ mod tests {
         // A foreign student's degree names their passport.
         let degree = "MASTER OF ENGINEERING\nPassport number X1234567";
         assert_eq!(detect(degree).map(|d| d.0), Some(DocumentType::Degree));
+        // A licence that names the clearance its renewal needs.
+        let renewal = "MEDICAL LICENCE\nRegistration No 7712345\nA police clearance is required for renewal";
+        assert_eq!(
+            detect(renewal).map(|d| d.0),
+            Some(DocumentType::ProfessionalLicence)
+        );
         // A doctor's licence names the degree it rests on.
         let licence = "MEDICAL LICENSE\nDoctor of Medicine\nLicense No MD-123456";
         assert_eq!(

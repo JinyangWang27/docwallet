@@ -76,9 +76,11 @@ pub fn suggest_fields(document_type: DocumentType, ocr_text: &str, today: Date) 
     }
     // After the MRZ, so checked values win; fills only what the MRZ lacks (or everything without one).
     // A passport's own number is its document number; on a visa it's the holder's passport.
+    // A licence to practise's number is read by `push_certificate_fields`, which keeps the holder's ID out.
     push_labelled(ocr_text, &mut |key: &str, value, verified| {
         let key = match (document_type, key) {
             (DocumentType::Passport, "passport_number") => "document_number",
+            (DocumentType::ProfessionalLicence, "document_number") => return,
             _ => key,
         };
         push(key, value, verified)
@@ -106,7 +108,7 @@ pub fn suggest_fields(document_type: DocumentType, ocr_text: &str, today: Date) 
         document_type,
         DocumentType::Degree | DocumentType::PoliceClearance | DocumentType::ProfessionalLicence
     ) {
-        push_certificate_fields(ocr_text, &mut push);
+        push_certificate_fields(document_type, ocr_text, &mut push);
     }
     if has("iban") {
         if let Some(iban) = find_iban(ocr_text) {
@@ -904,10 +906,20 @@ const AWARD_DATE_LABELS: &[&str] = &[
 
 /// The number of a degree, clearance certificate or licence to practise, after its label (on the label's row
 /// or the row below). It goes to whichever number field the template has: a licence's `document_number`,
-/// the others' `certificate_number`. Never verified. (A degree's award date is read first, in
+/// the others' `certificate_number`. A licence's number may also be printed as its "Licence No." (a
+/// `document_number` label of `LABELS`). Never verified. (A degree's award date is read first, in
 /// `suggest_fields`.)
-fn push_certificate_fields(text: &str, push: &mut impl FnMut(&str, String, bool)) {
-    if let Some(number) = find_after_labels(text, CERTIFICATE_NUMBER_LABELS, find_certificate_number) {
+fn push_certificate_fields(
+    document_type: DocumentType,
+    text: &str,
+    push: &mut impl FnMut(&str, String, bool),
+) {
+    let mut labels = CERTIFICATE_NUMBER_LABELS.to_vec();
+    if document_type == DocumentType::ProfessionalLicence {
+        let licence_labels = LABELS.iter().find(|(key, _)| *key == "document_number");
+        labels.extend(licence_labels.into_iter().flat_map(|(_, l)| l.iter()));
+    }
+    if let Some(number) = find_after_labels(text, &labels, find_certificate_number) {
         push("certificate_number", number.clone(), false);
         push("document_number", number, false);
     }
@@ -2321,6 +2333,20 @@ mod tests {
         ] {
             assert_eq!(got(DocumentType::ProfessionalLicence, text), pairs(&[]), "{text}");
         }
+        // The same for a licence's own "Licence No." label.
+        for text in [
+            "MEDICAL LICENCE\nLicence No.\nEmirates ID 784-1990-1234567-6",
+            "MEDICAL LICENCE\nLicense Number\n784-1990-1234567-6",
+        ] {
+            assert_eq!(got(DocumentType::ProfessionalLicence, text), pairs(&[]), "{text}");
+        }
+        assert_eq!(
+            got(
+                DocumentType::ProfessionalLicence,
+                "MEDICAL LICENSE\nLicense No MD-123456"
+            ),
+            pairs(&[("document_number", "MD-123456")])
+        );
         // A number label beside an ID caption still reads its own value.
         let beside = "证书编号 ZS2026001234 身份证号码 11010519491231002X";
         assert_eq!(
