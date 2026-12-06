@@ -31,6 +31,10 @@ FIELD_LABELS = {
     "Registration office": "登记机关", "Remarks": "备注", "Sex": "性别", "Spouse": "配偶", "Surname": "姓",
     "Valid from": "生效日期", "Valid until": "有效期至", "Visa number": "签证号码", "Visa type": "签证类型",
     "Expires": "到期",
+    # Degrees, police clearances and professional licences
+    "Qualification": "学历/学位", "Field of study": "专业", "Institution": "院校", "Country": "国家",
+    "Date awarded": "授予日期", "Purpose": "用途", "Profession / licence": "执业类别",
+    "Registration / licence number": "执业证书编号",
 }
 
 ZH = {
@@ -58,6 +62,11 @@ ZH = {
     "Rate DocWallet": "为卡包评分",
     "Share DocWallet": "分享卡包",
     "Show Tips Again": "重新显示提示",
+    # Degrees, police clearances and professional licences
+    "Degree / Diploma": "学历学位证书",
+    "Police Clearance Certificate": "无犯罪记录证明",
+    "Professional Licence": "执业证书",
+    "Education & Career": "教育与职业",
     "Tips Will Show Again": "提示将重新显示",
     "Tips you've dismissed appear again where they first showed.": "已关闭的提示会在原来的位置再次出现。",
     "No Mail App": "没有邮件应用",

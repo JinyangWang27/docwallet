@@ -6,7 +6,7 @@ import XCTest
 /// Calls the real Rust core through the UniFFI bindings.
 final class CoreIntegrationTests: XCTestCase {
     func testTemplatesComeFromRust() {
-        XCTAssertEqual(DocumentType.all.count, 10)
+        XCTAssertEqual(DocumentType.all.count, 13)
         let passport = DocumentType.passport.template
         XCTAssertEqual(passport.category, .identity)
         XCTAssertEqual(passport.expiryDateKey, "expiry_date")
@@ -15,6 +15,25 @@ final class CoreIntegrationTests: XCTestCase {
         XCTAssertTrue(number!.sensitivity.protectionRequired)
         XCTAssertEqual(passport.fields.first { $0.key == "issuing_country" }?.sensitivity, .public)
         XCTAssertFalse(DocumentType.bankCard.template.fields.contains { $0.key.contains("cvv") })
+    }
+
+    func testEducationAndClearanceTypes() {
+        // Persisted raw values: never change them.
+        XCTAssertEqual(DocumentType.degree.rawValue, "degree")
+        XCTAssertEqual(DocumentType.policeClearance.rawValue, "police_clearance")
+        XCTAssertEqual(DocumentType.professionalLicence.rawValue, "professional_licence")
+        XCTAssertEqual(DocumentType.degree.category, .education)
+        XCTAssertEqual(DocumentType.professionalLicence.category, .education)
+        XCTAssertEqual(DocumentType.policeClearance.category, .civil)
+        for type in DocumentType.all { XCTAssertTrue(DocumentCategory.all.contains(type.category), "\(type)") }
+        XCTAssertNil(AppSettings.suggestedReminderDays(for: .degree))
+        XCTAssertEqual(AppSettings.suggestedReminderDays(for: .policeClearance), 30)
+        XCTAssertEqual(AppSettings.suggestedReminderDays(for: .professionalLicence), 90)
+        XCTAssertNil(DocumentType.degree.template.expiryDateKey)
+        let common = commonDocumentTypes()
+        XCTAssertFalse(common.contains(.degree) || common.contains(.policeClearance) || common.contains(.professionalLicence))
+        let detected = detectDocumentType(ocrText: "无犯罪记录证明", today: "2026-06-01")
+        XCTAssertEqual(detected?.documentType, .policeClearance)
     }
 
     func testRawValueRoundTrips() {

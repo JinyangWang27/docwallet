@@ -384,6 +384,55 @@ final class WalletFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Marriage Certificate"].waitForExistence(timeout: 5))
     }
 
+    /// A degree added by hand: found in the type list under Education & Career, saved with its own fields, and
+    /// shown without an expiry or reminder (degrees don't expire).
+    func testCreateDegreeManually() {
+        let app = launch(reset: true)
+        onboard(app)
+        app.buttons["addDocument"].firstMatch.tap()
+        app.buttons["add.manual"].tap()
+        XCTAssertTrue(app.buttons["type.passport"].waitForExistence(timeout: 5))
+        // Not among the common types: it sits in its category further down.
+        let degreeRow = app.buttons["type.degree"]
+        for _ in 0..<10 where !(degreeRow.exists && degreeRow.isHittable) { app.swipeUp() }
+        XCTAssertTrue(degreeRow.isHittable)
+        XCTAssertTrue(app.staticTexts["Education & Career"].exists)
+        degreeRow.tap()
+
+        let qualification = app.textFields["field.qualification"]
+        XCTAssertTrue(qualification.waitForExistence(timeout: 5))
+        qualification.tap()
+        qualification.typeText("Bachelor of Engineering")
+        let institution = app.textFields["field.institution"]
+        scrollTo(institution, in: app)
+        institution.tap()
+        institution.typeText("Example University")
+        let number = app.textFields["field.certificate_number"]
+        scrollTo(number, in: app)
+        number.tap()
+        number.typeText("UOE-2019-04512\n")
+        XCTAssertFalse(
+            app.buttons.matching(NSPredicate(format: "label CONTAINS 'days before expiry'")).firstMatch.exists,
+            "a degree has no reminder")
+        let save = app.buttons["saveDocument"]
+        for _ in 0..<8 where !save.exists { app.swipeDown() }
+        save.tap()
+
+        let card = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Degree'")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        snapshot(app, "degree-wallet")
+        card.tap()
+        let tip = app.buttons["dismissProtectionTip"]
+        if tip.waitForExistence(timeout: 3) { tip.tap() }
+        XCTAssertTrue(showing("Bachelor of Engineering", in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(showing("Example University", in: app).exists)
+        // Public by default: shown even with protected values hidden.
+        XCTAssertTrue(showing("UOE-2019-04512", in: app).exists)
+        XCTAssertFalse(app.staticTexts["Reminder"].exists, "no expiry, so no reminder row")
+        XCTAssertTrue(app.staticTexts["Date awarded"].exists, "the validity row names the award date")
+        snapshot(app, "degree-detail")
+    }
+
     /// With several people, the holder switch at the top shows one person's documents; People, Trip Check and
     /// Settings are buttons on the home screen itself.
     func testHolderSwitchAndVisibleShortcuts() {

@@ -32,3 +32,7 @@ The CC BY-SA 4.0 fixtures are derived from those images under the same licence.
 No free specimen was found for: EU residence permit, bank card, birth and marriage certificates; Chinese
 marriage certificate; UAE residence permit, visa, bank card, insurance card, birth and
 marriage certificates.
+
+Degrees, police clearance certificates and professional licences have no specimens here: issuers don't
+publish blank ones under a free licence. Their detection and suggestions are tested with synthetic text in
+`detect.rs` and `suggest.rs`.

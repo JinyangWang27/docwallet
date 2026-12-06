@@ -14,6 +14,12 @@ pub enum DocumentType {
     InsuranceCard,
     BirthCertificate,
     MarriageCertificate,
+    /// A degree or diploma. A transcript is kept with its degree, not as a type of its own.
+    Degree,
+    /// A police clearance (good conduct) certificate.
+    PoliceClearance,
+    /// A licence to practise a profession (medicine, nursing, engineering, law…).
+    ProfessionalLicence,
     Other,
 }
 
@@ -26,6 +32,8 @@ pub enum DocumentCategory {
     Finance,
     Insurance,
     Civil,
+    /// Degrees and professional licences.
+    Education,
     Other,
 }
 
@@ -94,7 +102,7 @@ pub struct DocumentTemplate {
 }
 
 impl DocumentType {
-    pub const ALL: [DocumentType; 10] = [
+    pub const ALL: [DocumentType; 13] = [
         DocumentType::Passport,
         DocumentType::NationalId,
         DocumentType::ResidencePermit,
@@ -104,6 +112,9 @@ impl DocumentType {
         DocumentType::InsuranceCard,
         DocumentType::BirthCertificate,
         DocumentType::MarriageCertificate,
+        DocumentType::Degree,
+        DocumentType::PoliceClearance,
+        DocumentType::ProfessionalLicence,
         DocumentType::Other,
     ];
 
@@ -115,7 +126,11 @@ impl DocumentType {
             DrivingLicence => DocumentCategory::Driving,
             BankCard => DocumentCategory::Finance,
             InsuranceCard => DocumentCategory::Insurance,
-            BirthCertificate | MarriageCertificate => DocumentCategory::Civil,
+            // A clearance is a certificate about the holder issued by a civil authority, kept and handed over
+            // like the other certificates; it proves no identity.
+            BirthCertificate | MarriageCertificate | PoliceClearance => DocumentCategory::Civil,
+            // A licence to practise rests on a qualification and belongs with it.
+            Degree | ProfessionalLicence => DocumentCategory::Education,
             Other => DocumentCategory::Other,
         }
     }
@@ -126,10 +141,15 @@ impl DocumentType {
         use DocumentType::*;
         match self {
             Passport => Some(180),
-            NationalId | ResidencePermit | Visa => Some(90),
+            // Renewing a licence to practise needs proof of continuing education, fees and the board's
+            // processing, and practising on a lapsed one is not allowed.
+            NationalId | ResidencePermit | Visa | ProfessionalLicence => Some(90),
             DrivingLicence => Some(60),
-            BankCard | InsuranceCard | Other => Some(30),
-            BirthCertificate | MarriageCertificate => None,
+            // A clearance is usually accepted for 3 to 6 months after issue, and a new one takes days to a
+            // few weeks: a month's notice is enough to order one, and a longer lead would fire on the day a
+            // short-lived certificate is added.
+            BankCard | InsuranceCard | PoliceClearance | Other => Some(30),
+            BirthCertificate | MarriageCertificate | Degree => None,
         }
     }
 
@@ -145,6 +165,19 @@ impl DocumentType {
             InsuranceCard => &["insurer", "member_number", "expiry_date"],
             BirthCertificate => &["full_name", "date_of_birth", "certificate_number"],
             MarriageCertificate => &["spouse_1", "spouse_2", "marriage_date"],
+            Degree => &["qualification", "institution", "issue_date", "certificate_number"],
+            PoliceClearance => &[
+                "issuing_country",
+                "certificate_number",
+                "issue_date",
+                "expiry_date",
+            ],
+            ProfessionalLicence => &[
+                "profession",
+                "document_number",
+                "issuing_authority",
+                "expiry_date",
+            ],
             Other => &["document_number", "issue_date", "expiry_date"],
         }
     }
@@ -161,6 +194,9 @@ impl DocumentType {
             InsuranceCard => "Insurance Card",
             BirthCertificate => "Birth Certificate",
             MarriageCertificate => "Marriage Certificate",
+            Degree => "Degree / Diploma",
+            PoliceClearance => "Police Clearance Certificate",
+            ProfessionalLicence => "Professional Licence",
             Other => "Other Document",
         }
     }
@@ -340,6 +376,50 @@ pub fn template(document_type: DocumentType) -> DocumentTemplate {
             Some("issue_date"),
             None,
         ),
+        // Degree certificates and licence numbers are shown to employers and listed in public registers, so
+        // they are not protected by default (the user can still protect them).
+        Degree => (
+            vec![
+                f("qualification", "Qualification", K::Text, PUB),
+                f("field_of_study", "Field of study", K::Text, PUB),
+                f("institution", "Institution", K::Text, PUB),
+                f("issuing_country", "Country", K::Country, PUB),
+                f("issue_date", "Date awarded", K::Date, PUB),
+                f("certificate_number", "Certificate number", K::DocumentNumber, PUB),
+            ],
+            Some("issue_date"),
+            None,
+        ),
+        // The certificate number lets anyone holding it look up the holder's record check with the issuer.
+        PoliceClearance => (
+            vec![
+                authority(),
+                f("issuing_country", "Country", K::Country, PUB),
+                f("certificate_number", "Certificate number", K::DocumentNumber, SEN),
+                issue(),
+                f("expiry_date", "Valid until", K::Date, PUB),
+                f("purpose", "Purpose", K::Text, PUB),
+            ],
+            Some("issue_date"),
+            Some("expiry_date"),
+        ),
+        ProfessionalLicence => (
+            vec![
+                f("profession", "Profession / licence", K::Text, PUB),
+                authority(),
+                f(
+                    "document_number",
+                    "Registration / licence number",
+                    K::DocumentNumber,
+                    PUB,
+                ),
+                f("issuing_country", "Country", K::Country, PUB),
+                issue(),
+                expiry(),
+            ],
+            Some("issue_date"),
+            Some("expiry_date"),
+        ),
         Other => (
             vec![number("Document number"), issue(), expiry()],
             Some("issue_date"),
@@ -433,5 +513,59 @@ mod tests {
         assert_eq!(DocumentType::Passport.category(), DocumentCategory::Identity);
         assert_eq!(DocumentType::Visa.category(), DocumentCategory::Travel);
         assert_eq!(DocumentType::BankCard.category(), DocumentCategory::Finance);
+        assert_eq!(DocumentType::Degree.category(), DocumentCategory::Education);
+        assert_eq!(
+            DocumentType::ProfessionalLicence.category(),
+            DocumentCategory::Education
+        );
+        assert_eq!(DocumentType::PoliceClearance.category(), DocumentCategory::Civil);
+    }
+
+    #[test]
+    fn education_and_clearance_templates() {
+        let get = |t: DocumentType, k: &str| {
+            template(t)
+                .fields
+                .into_iter()
+                .find(|f| f.key == k)
+                .unwrap_or_else(|| panic!("{t:?} has no {k}"))
+        };
+        let degree = template(DocumentType::Degree);
+        assert_eq!(degree.expiry_date_key, None);
+        assert_eq!(DocumentType::Degree.suggested_reminder_days(), None);
+        assert_eq!(get(DocumentType::Degree, "issue_date").label, "Date awarded");
+        let number = get(DocumentType::Degree, "certificate_number");
+        assert!(!number.sensitivity.protected_by_default());
+        assert!(!get(DocumentType::Degree, "field_of_study").primary);
+
+        assert_eq!(DocumentType::PoliceClearance.suggested_reminder_days(), Some(30));
+        assert_eq!(
+            get(DocumentType::PoliceClearance, "expiry_date").label,
+            "Valid until"
+        );
+        let reference = get(DocumentType::PoliceClearance, "certificate_number");
+        assert!(reference.sensitivity.protected_by_default() && !reference.sensitivity.protection_required());
+
+        assert_eq!(
+            DocumentType::ProfessionalLicence.suggested_reminder_days(),
+            Some(90)
+        );
+        let licence = get(DocumentType::ProfessionalLicence, "document_number");
+        assert_eq!(licence.label, "Registration / licence number");
+        assert!(!licence.sensitivity.protected_by_default());
+    }
+
+    #[test]
+    fn new_types_round_trip_in_snake_case() {
+        for (t, name) in [
+            (DocumentType::Degree, "\"degree\""),
+            (DocumentType::PoliceClearance, "\"police_clearance\""),
+            (DocumentType::ProfessionalLicence, "\"professional_licence\""),
+        ] {
+            assert_eq!(serde_json::to_string(&t).unwrap(), name);
+            assert_eq!(serde_json::from_str::<DocumentType>(name).unwrap(), t);
+        }
+        let education = serde_json::to_string(&DocumentCategory::Education).unwrap();
+        assert_eq!(education, "\"education\"");
     }
 }
