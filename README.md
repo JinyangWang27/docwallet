@@ -44,7 +44,8 @@ See [apps/ios/README.md](apps/ios/README.md) for running on a device and the man
 ## CI
 
 GitHub Actions in [`.github/workflows/`](.github/workflows): `core.yml` (fmt, clippy, tests) runs when `core/`
-changes; `ios.yml` builds the core and runs the iOS unit tests when `core/` or `apps/ios/` changes.
+changes. `ios.yml` builds the core and runs the iOS unit tests; it is manual-only until GitHub's macOS runners
+have Xcode 27, which the app needs.
 
 ## Licence
 

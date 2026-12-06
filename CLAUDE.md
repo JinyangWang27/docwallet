@@ -16,8 +16,9 @@ Future apps that reuse the core (Android, web) go under `apps/`.
 DocWallet is a local-first wallet for reference copies of personal documents. It has no backend, accounts,
 analytics or network use, so don't add any.
 
-CI is GitHub Actions (`.github/workflows/`): `core.yml` runs fmt/clippy/tests on `core/` changes; `ios.yml`
-builds the core and runs `DocWalletTests` on a macOS runner when `core/` or `apps/ios/` changes.
+CI is GitHub Actions (`.github/workflows/`): `core.yml` runs fmt/clippy/tests on `core/` changes. `ios.yml`
+builds the core and runs `DocWalletTests` on a macOS runner, but is manual-only (`workflow_dispatch`) because
+hosted runners have Xcode 26.6 at most and the app needs Xcode 27. Run the iOS tests locally.
 
 ## Commands
 

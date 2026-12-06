@@ -1,11 +1,15 @@
 name: ios
 
+# Manual only for now: the app needs Xcode 27, and GitHub's macOS runners have Xcode 26.6 at most
+# (Xcode 26.6 fails to type-check DocumentEditorView). Once a runner image ships Xcode 27, replace
+# workflow_dispatch with:
+#   push:
+#     branches: [main]
+#     paths: ["core/**", "apps/ios/**", ".github/workflows/ios.yml"]
+#   pull_request:
+#     paths: ["core/**", "apps/ios/**", ".github/workflows/ios.yml"]
 on:
-  push:
-    branches: [main]
-    paths: ["core/**", "apps/ios/**", ".github/workflows/ios.yml"]
-  pull_request:
-    paths: ["core/**", "apps/ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
 
 permissions:
   contents: read
