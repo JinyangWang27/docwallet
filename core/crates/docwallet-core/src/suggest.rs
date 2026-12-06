@@ -179,21 +179,37 @@ fn find_full_name(text: &str) -> Option<String> {
         return None;
     }
     let latin = |c: char| c.is_alphabetic() && (c as u32) < 0x250;
-    // The Latin name at the start of `s`, up to the first character in another script or a digit.
+    // The Latin name at the start of `s`, up to the first character in another script or a digit, or the
+    // first word of another field's label ("Name: SAMI SAMPLE Nationality: …"). A row with a number before
+    // its first Latin letter holds no name ("784-1234-1134567-AE").
     let name_in = |s: &str| -> Option<String> {
-        let s = s.trim_start_matches(|c: char| !latin(c));
+        let start = s.find(latin)?;
+        if s[..start].chars().any(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        let s = &s[start..];
         let end = s
-            .find(|c: char| !(latin(c) || " '-.".contains(c)))
+            .find(|c: char| !(latin(c) || " '’‘-.".contains(c)))
             .unwrap_or(s.len());
-        let s = s[..end].trim_matches(|c: char| c.is_whitespace() || ".-'".contains(c));
-        let words: Vec<String> = s.split_whitespace().map(fold_label_text).collect();
+        let all: Vec<&str> = s[..end].split_whitespace().collect();
+        let is_label_word = |w: &str| {
+            let folded = fold_label_text(w);
+            NOT_NAME_WORDS.contains(&folded.trim_matches(|c: char| !c.is_alphanumeric()))
+        };
+        let n = all.iter().position(|w| is_label_word(w)).unwrap_or(all.len());
+        // A label with no value after it on the row ends a header row of labels ("Name Sex Nationality",
+        // which OCR may read as "Name Dron Nationality"): not a name followed by another field's value.
+        let value_after = s[end..].chars().any(|c| latin(c) || c.is_ascii_digit());
+        if n + 1 == all.len() && !value_after {
+            return None;
+        }
+        let words = &all[..n];
+        let s = words.join(" ");
+        let s = s.trim_matches(|c: char| c.is_whitespace() || ".-'’‘".contains(c));
         let ok = s.chars().filter(|&c| latin(c)).count() >= 2
             && s.starts_with(|c: char| latin(c) && c.is_uppercase())
-            && !words
-                .iter()
-                .any(|w| NOT_NAME_WORDS.contains(&w.trim_matches('.')))
             && !has_field_label(s);
-        ok.then(|| s.split_whitespace().collect::<Vec<_>>().join(" "))
+        ok.then(|| s.to_string())
     };
     let is_label_row = |line: &str| has_field_label(line) || label_end(line).is_some();
     FULL_NAME_LABELS.iter().find_map(|label| {
@@ -1651,6 +1667,15 @@ mod tests {
         // The Arabic rows before the English ones: the English name still wins.
         let arabic_first = "الاسم سامي السامبل\nName SAMI AL SAMPLE";
         assert_eq!(names(D, arabic_first), name("AL SAMPLE", "SAMI"));
+        // Another field's label on the name's row ends the name.
+        let label_after = "Name: Sami Sample Nationality: United Arab Emirates";
+        assert_eq!(names(D, label_after), name("Sample", "Sami"));
+        // A row of labels (OCR may garble one, here "Sex") holds no name.
+        assert_eq!(names(D, "Name Dron Nationality\nAddress"), (None, None));
+        // Typographic apostrophes stay part of the name.
+        assert_eq!(names(D, "Name: Sami O’Sample"), name("O’Sample", "Sami"));
+        // A number below an empty label row is not a name, even with letters after it.
+        assert_eq!(names(D, "Name\n784-1234-1134567-AE"), (None, None));
         // One word: a given name only.
         assert_eq!(names(D, "Name SAMI\nNationality"), (None, Some("SAMI".into())));
     }
