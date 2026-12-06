@@ -290,6 +290,8 @@ struct DocumentDetailView: View {
         Task {
             await handler.run { method in
                 let pages = try await VersionPages.load(version, from: store, method: method)
+                // Damaged pages of the version are skipped, but the one asked for must be there.
+                if let attachment, pages.firstPage[attachment.id] == nil { throw VaultError.corrupted }
                 presenting = VersionPresentation(pages: pages, startAttachment: attachment?.id)
             }
         }
@@ -306,9 +308,19 @@ struct DocumentDetailView: View {
                 guard let pdf = ImageProcessing.displayDocument(data, kind: attachment.kind) else {
                     throw VaultError.corrupted
                 }
-                let preview = AttachmentPreview(
+                var preview = AttachmentPreview(
                     title: attachment.label, document: pdf,
                     file: .attachment(data, kind: attachment.kind, documentTitle: document.title, label: attachment.label))
+                if let version = attachment.version {
+                    // The same show mode as from the row: the whole version from this page, versions switchable.
+                    preview.showFullScreen = {
+                        viewing = nil
+                        Task {
+                            try? await Task.sleep(for: .milliseconds(450))  // let the sheet go first
+                            show(version, from: attachment)
+                        }
+                    }
+                }
                 viewing = preview
             }
         }
@@ -402,6 +414,8 @@ struct AttachmentPreview: Identifiable {
     let document: PDFDocument
     /// The original file (JPEG or PDF), for exporting.
     let file: ExportedFile
+    /// Opens the version show mode instead of showing only this attachment full screen.
+    var showFullScreen: (() -> Void)?
 }
 
 /// Decrypted content lives only in this view's memory and is dropped when it closes or the app backgrounds.
@@ -424,7 +438,7 @@ struct AttachmentViewer: View {
                             .accessibilityIdentifier("exportAttachment")
                     }
                     ToolbarItem(placement: .primaryAction) {
-                        Button { presenting = true } label: {
+                        Button { if let show = preview.showFullScreen { show() } else { presenting = true } } label: {
                             Label("Show Full Screen", systemImage: "arrow.up.left.and.arrow.down.right")
                         }
                         .accessibilityIdentifier("showFullScreen")

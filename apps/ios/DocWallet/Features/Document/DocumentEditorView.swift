@@ -451,8 +451,10 @@ struct DocumentEditorView: View {
     private func add(_ pages: [DraftAttachment]) {
         guard !pages.isEmpty else { return }
         let versionID = addingTo.flatMap { id in draft.versions.first { $0.id == id }?.id } ?? draft.versions[0].id
-        draft.addPages(pages, to: versionID)
-        if draft.versions.first(where: { $0.id == versionID })?.kind.readsForSuggestions == true { autofill() }
+        let reads = draft.versions.first { $0.id == versionID }?.kind.readsForSuggestions == true
+        // Pages that are never read don't keep their full-size page images in memory.
+        draft.addPages(reads ? pages : pages.map { var page = $0; page.ocrImages = []; return page }, to: versionID)
+        if reads { autofill() }
     }
 
     /// Review sheet: every suggestion, including ones that differ from what the user entered.

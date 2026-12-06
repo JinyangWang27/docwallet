@@ -451,8 +451,8 @@ final class WalletFlowUITests: XCTestCase {
         XCTAssertTrue(close.waitForExistence(timeout: 5))
         snapshot(app, "attachment-full-screen")
         close.tap()
-        XCTAssertTrue(show.waitForExistence(timeout: 5))
-        app.buttons["Done"].tap()
+        // The preview hands over to the document's show mode; closing it returns to the document.
+        XCTAssertTrue(attachment.waitForExistence(timeout: 5))
 
         // The tip stays dismissed on other documents too.
         app.navigationBars.buttons.firstMatch.tap()
