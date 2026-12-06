@@ -70,6 +70,19 @@ final class AddFlowTests: XCTestCase {
         XCTAssertTrue(draft.canSave)
     }
 
+    func testRetypeKeepsAReminderTheUserChanged() {
+        let draft = DocumentDraft(type: .passport, holderID: UUID(), defaultReminderDays: 180)
+        draft.retype(to: .nationalId, defaultReminderDays: 90)
+        XCTAssertEqual(draft.reminderDays, 90, "an untouched reminder follows the new type's default")
+        draft.reminderDays = nil
+        draft.retype(to: .drivingLicence, defaultReminderDays: 60)
+        XCTAssertNil(draft.reminderDays, "a reminder turned off stays off")
+        draft.retype(to: .birthCertificate, defaultReminderDays: nil)
+        XCTAssertNil(draft.reminderDays, "birth certificates don't expire")
+        draft.retype(to: .visa, defaultReminderDays: 14)
+        XCTAssertEqual(draft.reminderDays, 14, "from a type without expiry, the new default")
+    }
+
     func testContentSignatureNoticesEdits() {
         let draft = DocumentDraft(type: .passport, holderID: UUID(), defaultReminderDays: 180)
         let start = draft.contentSignature

@@ -66,6 +66,9 @@ enum ImageProcessing {
 /// On-device text recognition with Vision. No models are bundled.
 enum OCRService {
     static let maxPDFPages = 4
+    /// Between the pages of one attachment's text, so `containsDifferentCards` can check each page. A form feed
+    /// on a line of its own, which the core reads as an empty line.
+    static let pageBreak = "\n\u{0C}\n"
 
     /// One text per attachment, so cards from different attachments can be told apart.
     ///
@@ -81,7 +84,7 @@ enum OCRService {
                     let chinese = recognize(image, languages: ["zh-Hans", "en-US"])
                     return [latin, chinese].filter { !$0.isEmpty }.joined(separator: "\n")
                 }
-                .joined(separator: "\n")
+                .joined(separator: pageBreak)
             }
         }.value
     }
@@ -113,9 +116,11 @@ enum OCRService {
         return all
     }
 
-    /// True when attachments hold verified MRZs of different cards, so suggestions would mix them up.
+    /// True when attachments, or pages of one attachment, hold verified MRZs of different cards, so suggestions
+    /// would mix them up.
     static func containsDifferentCards(_ texts: [String], today: IsoDate) -> Bool {
-        let cards = texts.compactMap { parseMrz(text: $0, today: today) }
+        let cards = texts.flatMap { $0.components(separatedBy: pageBreak) }
+            .compactMap { parseMrz(text: $0, today: today) }
             .filter(\.valid)
             .map { "\($0.issuingCountry) \($0.documentNumber)" }
         return Set(cards).count > 1

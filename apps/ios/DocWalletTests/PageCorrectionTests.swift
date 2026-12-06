@@ -37,6 +37,20 @@ final class PageCorrectionTests: XCTestCase {
         return pixel[0] > 200 && pixel[1] < 80 && pixel[2] < 80
     }
 
+    func testOnlyConvexCropsOfAUsableSizeAreAccepted() {
+        XCTAssertTrue(PageQuad.whole.isUsable)
+        var quad = PageQuad.whole
+        quad[0] = CGPoint(x: 0.2, y: 0.1)
+        XCTAssertTrue(quad.isUsable)
+        var crossed = PageQuad.whole
+        crossed[0] = CGPoint(x: 0.9, y: 0.9)  // top left dragged past the opposite corner
+        XCTAssertFalse(crossed.isUsable)
+        var tiny = PageQuad.whole
+        tiny[1] = CGPoint(x: 0.05, y: 0)  // top edge 5% wide
+        XCTAssertFalse(tiny.isUsable)
+        XCTAssertTrue(PageQuad.whole.turnedClockwise().isUsable)
+    }
+
     func testRotationTurnsClockwise() {
         let page = passportPage()
         let turned = PageCorrection.rotated(page, quarterTurns: 1)
@@ -93,11 +107,14 @@ final class PageCorrectionTests: XCTestCase {
         let model = ImportReviewModel(sources: [.image(sideways), .pdf(pdf, pageCount: 6)])
         XCTAssertEqual(model.pages.count, 7)
         XCTAssertEqual(model.readCount, 1 + ImportReviewModel.defaultReadPDFPages, "every PDF page is offered; the first few read")
+        XCTAssertEqual(model.pages[1].original.height, 1800, "pages read by default are rendered in full")
+        XCTAssertEqual(model.pages[6].original.height, 240, "the others start as previews")
 
         await model.prepare(today: "2026-01-01")
         let photo = model.pages[0]
         XCTAssertEqual(photo.shown.width, passportPage().width, "turned upright")
         model.pages[2].reads = false
+        model.pages[6].reads = true
 
         let result = model.result()
         XCTAssertEqual(result.count, 2)
@@ -107,7 +124,8 @@ final class PageCorrectionTests: XCTestCase {
         XCTAssertEqual(result[1].kind, .pdf)
         XCTAssertEqual(result[1].data, pdf, "PDFs are stored unchanged")
         XCTAssertEqual(result[1].pageCount, 6)
-        XCTAssertEqual(result[1].ocrImages.count, ImportReviewModel.defaultReadPDFPages - 1)
+        XCTAssertEqual(result[1].ocrImages.count, ImportReviewModel.defaultReadPDFPages)
+        XCTAssertEqual(result[1].ocrImages.last?.height, 1800, "a page switched on is read at full size")
 
         // The corrected page is what the scan step reads.
         let text = await OCRService.recognizeText(in: [result[0].attachment], today: "2026-01-01")

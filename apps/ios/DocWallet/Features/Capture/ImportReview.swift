@@ -350,9 +350,12 @@ struct CropEditor: View {
                         .gesture(
                             DragGesture()
                                 .onChanged { drag in
-                                    page.quad[corner] = CGPoint(
+                                    var quad = page.quad
+                                    quad[corner] = CGPoint(
                                         x: (drag.location.x - origin.x) / shown.width,
                                         y: (drag.location.y - origin.y) / shown.height)
+                                    // A corner stops where the crop would cross over itself or get too small.
+                                    if quad.isUsable || !page.quad.isUsable { page.quad = quad }
                                     page.prepared = true
                                 }
                         )

@@ -131,6 +131,20 @@ const KEYWORDS: [(DocumentType, &[&str]); 8] = [
     ),
 ];
 
+/// Words on travel visas that payment cards don't carry. "Visa" alone is also a card network's logo, so a
+/// "visa" beside a card number is a bank card unless one of these is printed too.
+const TRAVEL_VISA_WORDS: &[&str] = &[
+    "schengen",
+    "entries",
+    "type of visa",
+    "visa type",
+    "duration of stay",
+    "valid for",
+    "passport",
+    "入境次数",
+    "签证类型",
+];
+
 /// The most likely type of the document in `ocr_text`, or `None` when nothing points to one.
 ///
 /// An MRZ wins, then numbers with check digits (Chinese resident ID, Emirates ID, a Luhn-valid card number),
@@ -164,6 +178,12 @@ pub fn detect_document_type(ocr_text: &str, today: Date) -> Option<TypeDetection
     // Printed words come before a card number: insurance cards and licences carry long numbers too, and an
     // insurance number can pass Luhn by chance.
     if let Some((document_type, _)) = KEYWORDS.iter().find(|(_, words)| mentions(words)) {
+        if *document_type == DocumentType::Visa
+            && !mentions(TRAVEL_VISA_WORDS)
+            && find_card_number(ocr_text).is_some()
+        {
+            return confident(DocumentType::BankCard);
+        }
         return Some(TypeDetection {
             document_type: *document_type,
             confident: false,
@@ -335,6 +355,25 @@ mod tests {
             detect("HEALTH INSURANCE\n4111 1111 1111 1111").map(|d| d.0),
             Some(DocumentType::InsuranceCard)
         );
+    }
+
+    #[test]
+    fn visa_branded_card_is_a_bank_card() {
+        assert_eq!(
+            detect("EXAMPLE BANK\n4111 1111 1111 1111\nVALID THRU 08/29\nVISA"),
+            Some((DocumentType::BankCard, true))
+        );
+        assert_eq!(
+            detect("VISA DEBIT\n4111-1111-1111-1111"),
+            Some((DocumentType::BankCard, true))
+        );
+        // A travel visa whose number happens to pass Luhn stays a visa.
+        assert_eq!(
+            detect("SCHENGEN VISA\nNumber of entries MULT\n4111 1111 1111 1111").map(|d| d.0),
+            Some(DocumentType::Visa)
+        );
+        // Without a card number "visa" still means a travel visa.
+        assert_eq!(detect("VISA\nType C"), Some((DocumentType::Visa, false)));
     }
 
     #[test]

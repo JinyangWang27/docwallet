@@ -88,6 +88,9 @@ final class OCRTests: XCTestCase {
         // A misread MRZ (failing check digits) doesn't count as another card.
         let misread = td1.replacingOccurrences(of: "D23145890", with: "D23145891")
         XCTAssertFalse(OCRService.containsDifferentCards([td1, misread], today: today))
+        // Pages of one PDF are checked one by one too.
+        XCTAssertTrue(OCRService.containsDifferentCards([Fixture.mrz + OCRService.pageBreak + td1], today: today))
+        XCTAssertFalse(OCRService.containsDifferentCards(["Page one" + OCRService.pageBreak + td1], today: today))
     }
 
     func testImageImportStripsToJPEGAndRendersForViewer() throws {

@@ -66,6 +66,8 @@ final class DocumentDraft: Identifiable {
     var fields: [DraftField]
     var attachments: [DraftAttachment]
     var reminderDays: Int?
+    /// The reminder a new document of this type starts with, to tell whether the user changed it.
+    private var defaultReminderDays: Int?
     /// Text recognised from each new attachment, by attachment id, so changing the type or asking for
     /// suggestions again doesn't read the pages twice. In memory only, dropped with the draft.
     @ObservationIgnored var recognizedTexts: [UUID: String] = [:]
@@ -94,6 +96,7 @@ final class DocumentDraft: Identifiable {
         self.init(
             existingID: nil, type: type, holderID: holderID, title: type.localizedName, fields: fields,
             attachments: [], reminderDays: template.expiryDateKey == nil ? nil : defaultReminderDays)
+        self.defaultReminderDays = reminderDays
     }
 
     var template: DocumentTemplate { type.template }
@@ -104,6 +107,7 @@ final class DocumentDraft: Identifiable {
     func retype(to newType: DocumentType, defaultReminderDays: Int?) {
         guard existingID == nil, newType != type else { return }
         let oldName = type.localizedName
+        let oldHadExpiry = template.expiryDateKey != nil
         let old = fields
         type = newType
         fields = newType.template.fields.map { def in
@@ -126,7 +130,11 @@ final class DocumentDraft: Identifiable {
         }
         let trimmed = title.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty || trimmed == oldName { title = newType.localizedName }
-        reminderDays = newType.template.expiryDateKey == nil ? nil : defaultReminderDays
+        // A reminder the user set (or turned off) stays when both types expire; otherwise the new type's default.
+        let newDefault = newType.template.expiryDateKey == nil ? nil : defaultReminderDays
+        let customised = oldHadExpiry && reminderDays != self.defaultReminderDays
+        if !(customised && newDefault != nil) { reminderDays = newDefault }
+        self.defaultReminderDays = newDefault
     }
 
     /// Labels of values the user entered that `retype(to:)` would drop, because the new type has no such field

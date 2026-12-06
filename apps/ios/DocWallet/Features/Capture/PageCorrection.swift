@@ -29,6 +29,22 @@ struct PageQuad: Equatable {
         return abs(sum) / 2
     }
 
+    /// Corners the review accepts: a convex shape in clockwise order, each side at least a tenth of the
+    /// image, so straightening always gives a usable page (a crossed or tiny crop would fall back to the
+    /// whole image).
+    var isUsable: Bool {
+        let c = corners
+        return (0..<4).allSatisfy { i in
+            let a = c[i]
+            let b = c[(i + 1) % 4]
+            let next = c[(i + 2) % 4]
+            let side = hypot(b.x - a.x, b.y - a.y)
+            // y grows downwards, so a clockwise turn has a positive cross product.
+            let cross = (b.x - a.x) * (next.y - b.y) - (b.y - a.y) * (next.x - b.x)
+            return side >= 0.1 && cross > 0
+        }
+    }
+
     subscript(corner: Int) -> CGPoint {
         get { corners[corner] }
         set {
