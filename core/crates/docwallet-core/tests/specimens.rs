@@ -191,13 +191,15 @@ specimen!(
     [("issue_date", "2018-06-28"), ("expiry_date", "2023-06-27"),]
 );
 
-// Not read yet: the name, printed as one "Name:" line without a surname/given-name split. The expiry date
-// is blank on this sample.
+// The name is printed as one "Name:" line and split on its last word. The expiry date is blank on this
+// sample.
 specimen!(
     ae_national_id,
     "ae-national_id.txt",
     NationalId,
     [
+        ("surname", "Naser"),
+        ("given_names", "Hamad Salem"),
         ("document_number", "784-1234-1134567-1"),
         ("sex", "M"),
         ("date_of_birth", "2004-09-29"),
@@ -205,11 +207,17 @@ specimen!(
     ]
 );
 
-// A 600-pixel image. Not read: the issue date (both OCR passes garble its label, and one misreads the
-// month), the one-line full name, and the birth date, which is a year only.
+// A 600-pixel image. The one-line name is split with its "Al" family-name particle. Not read: the issue
+// date (both OCR passes garble its label, and one misreads the month) and the birth date, which is a year
+// only.
 specimen!(
     ae_driving,
     "ae-driving.txt",
     DrivingLicence,
-    [("document_number", "9999999/A"), ("expiry_date", "2007-09-26"),]
+    [
+        ("surname", "Al Cadi"),
+        ("given_names", "Abdullah Ali"),
+        ("document_number", "9999999/A"),
+        ("expiry_date", "2007-09-26"),
+    ]
 );
