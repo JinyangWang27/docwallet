@@ -221,3 +221,100 @@ specimen!(
         ("expiry_date", "2007-09-26"),
     ]
 );
+
+// The type each specimen is detected as. New document types must not take over any of these.
+#[test]
+fn specimens_detect_as_before() {
+    let today = Date::parse_iso("2026-12-02").unwrap();
+    let cases = [
+        (
+            "ae-driving.txt",
+            include_str!("fixtures/specimens/ae-driving.txt"),
+            Some((DrivingLicence, false)),
+        ),
+        (
+            "ae-national_id.txt",
+            include_str!("fixtures/specimens/ae-national_id.txt"),
+            Some((NationalId, false)),
+        ),
+        (
+            "ae-passport.txt",
+            include_str!("fixtures/specimens/ae-passport.txt"),
+            Some((Passport, false)),
+        ),
+        (
+            "cn-bank.txt",
+            include_str!("fixtures/specimens/cn-bank.txt"),
+            None,
+        ),
+        (
+            "cn-birth.txt",
+            include_str!("fixtures/specimens/cn-birth.txt"),
+            Some((BirthCertificate, false)),
+        ),
+        (
+            "cn-driving.txt",
+            include_str!("fixtures/specimens/cn-driving.txt"),
+            Some((DrivingLicence, false)),
+        ),
+        (
+            "cn-insurance.txt",
+            include_str!("fixtures/specimens/cn-insurance.txt"),
+            None,
+        ),
+        (
+            "cn-national_id.txt",
+            include_str!("fixtures/specimens/cn-national_id.txt"),
+            Some((NationalId, false)),
+        ),
+        (
+            "cn-passport.txt",
+            include_str!("fixtures/specimens/cn-passport.txt"),
+            Some((Passport, true)),
+        ),
+        (
+            "cn-residence.txt",
+            include_str!("fixtures/specimens/cn-residence.txt"),
+            None,
+        ),
+        (
+            "cn-visa.txt",
+            include_str!("fixtures/specimens/cn-visa.txt"),
+            Some((Visa, false)),
+        ),
+        (
+            "eu-driving.txt",
+            include_str!("fixtures/specimens/eu-driving.txt"),
+            None,
+        ),
+        (
+            "eu-insurance_de.txt",
+            include_str!("fixtures/specimens/eu-insurance_de.txt"),
+            Some((InsuranceCard, false)),
+        ),
+        (
+            "eu-insurance_fr.txt",
+            include_str!("fixtures/specimens/eu-insurance_fr.txt"),
+            Some((InsuranceCard, false)),
+        ),
+        (
+            "eu-national_id.txt",
+            include_str!("fixtures/specimens/eu-national_id.txt"),
+            Some((NationalId, false)),
+        ),
+        (
+            "eu-passport.txt",
+            include_str!("fixtures/specimens/eu-passport.txt"),
+            Some((Passport, true)),
+        ),
+        (
+            "eu-visa.txt",
+            include_str!("fixtures/specimens/eu-visa.txt"),
+            Some((Visa, false)),
+        ),
+    ];
+    for (file, text, expected) in cases {
+        let got = detect_document_type(text, today).map(|d| (d.document_type, d.confident));
+        assert_eq!(got, expected, "{file}");
+    }
+}

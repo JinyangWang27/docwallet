@@ -25,6 +25,9 @@ extension DocumentType: @retroactive Identifiable {
         case .insuranceCard: "insurance_card"
         case .birthCertificate: "birth_certificate"
         case .marriageCertificate: "marriage_certificate"
+        case .degree: "degree"
+        case .policeClearance: "police_clearance"
+        case .professionalLicence: "professional_licence"
         case .other: "other"
         }
     }
@@ -47,6 +50,9 @@ extension DocumentType: @retroactive Identifiable {
         case .insuranceCard: String(localized: "Insurance Card")
         case .birthCertificate: String(localized: "Birth Certificate")
         case .marriageCertificate: String(localized: "Marriage Certificate")
+        case .degree: String(localized: "Degree / Diploma")
+        case .policeClearance: String(localized: "Police Clearance Certificate")
+        case .professionalLicence: String(localized: "Professional Licence")
         case .other: String(localized: "Other Document")
         }
     }
@@ -62,6 +68,9 @@ extension DocumentType: @retroactive Identifiable {
         case .insuranceCard: "cross.case"
         case .birthCertificate: "doc.text"
         case .marriageCertificate: "heart.text.square"
+        case .degree: "graduationcap"
+        case .policeClearance: "checkmark.shield"
+        case .professionalLicence: "briefcase"
         case .other: "doc"
         }
     }
@@ -72,7 +81,7 @@ extension DocumentType: @retroactive Identifiable {
 extension DocumentCategory: @retroactive Identifiable {
     public var id: String { localizedName }
 
-    static let all: [DocumentCategory] = [.identity, .travel, .driving, .finance, .insurance, .civil, .other]
+    static let all: [DocumentCategory] = [.identity, .travel, .driving, .finance, .insurance, .civil, .education, .other]
 
     var localizedName: String {
         switch self {
@@ -82,6 +91,7 @@ extension DocumentCategory: @retroactive Identifiable {
         case .finance: String(localized: "Finance")
         case .insurance: String(localized: "Insurance")
         case .civil: String(localized: "Certificates")
+        case .education: String(localized: "Education & Career")
         case .other: String(localized: "Other")
         }
     }
@@ -97,6 +107,7 @@ extension DocumentCategory: @retroactive Identifiable {
             case .finance: (0x5A50C8, 0x3B3396)
             case .insurance: (0xBE3470, 0x8F1F50)
             case .civil: (0x86613F, 0x5F4329)
+            case .education: (0x3A7D2C, 0x285A1E)
             case .other: (0x5E6676, 0x434A57)
             }
         return (Color(hex: pair.0), Color(hex: pair.1))

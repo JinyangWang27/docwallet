@@ -342,4 +342,14 @@ mod tests {
         assert_eq!(person.notes, None);
         assert!(person.aliases.is_empty(), "backups without aliases still load");
     }
+
+    #[test]
+    fn every_document_type_round_trips() {
+        for t in DocumentType::ALL {
+            let mut w = sample();
+            w.documents[0].document_type = t;
+            let json = serde_json::to_string(&w).unwrap();
+            assert_eq!(serde_json::from_str::<WalletDto>(&json).unwrap(), w, "{t:?}");
+        }
+    }
 }

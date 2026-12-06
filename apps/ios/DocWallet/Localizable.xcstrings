@@ -1302,6 +1302,23 @@
         }
       }
     },
+    "Country": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Country"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "国家"
+          }
+        }
+      }
+    },
     "Create Backup": {
       "localizations": {
         "zh-Hans": {
@@ -1348,6 +1365,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "深色"
+          }
+        }
+      }
+    },
+    "Date awarded": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Date awarded"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "授予日期"
           }
         }
       }
@@ -1426,6 +1460,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "到期前天数"
+          }
+        }
+      }
+    },
+    "Degree / Diploma": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "学历学位证书"
           }
         }
       }
@@ -1817,6 +1861,16 @@
         }
       }
     },
+    "Education & Career": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "教育与职业"
+          }
+        }
+      }
+    },
     "Encrypted Backup": {
       "localizations": {
         "zh-Hans": {
@@ -2127,6 +2181,23 @@
         }
       }
     },
+    "Field of study": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Field of study"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "专业"
+          }
+        }
+      }
+    },
     "File missing": {
       "localizations": {
         "zh-Hans": {
@@ -2399,6 +2470,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "从文件导入"
+          }
+        }
+      }
+    },
+    "Institution": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Institution"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "院校"
           }
         }
       }
@@ -3442,6 +3530,16 @@
         }
       }
     },
+    "Police Clearance Certificate": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无犯罪记录证明"
+          }
+        }
+      }
+    },
     "Policy number": {
       "extractionState": "manual",
       "localizations": {
@@ -3475,6 +3573,33 @@
           "stringUnit": {
             "state": "translated",
             "value": "隐私政策"
+          }
+        }
+      }
+    },
+    "Profession / licence": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Profession / licence"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "执业类别"
+          }
+        }
+      }
+    },
+    "Professional Licence": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "执业证书"
           }
         }
       }
@@ -3525,6 +3650,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "受保护的信息在本设备上加密保存，在卡包解锁前不会显示。默认设置适合大多数人。"
+          }
+        }
+      }
+    },
+    "Purpose": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Purpose"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用途"
+          }
+        }
+      }
+    },
+    "Qualification": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qualification"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "学历/学位"
           }
         }
       }
@@ -3585,6 +3744,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "卡包导出的参考副本，不是官方证件。"
+          }
+        }
+      }
+    },
+    "Registration / licence number": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Registration / licence number"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "执业证书编号"
           }
         }
       }

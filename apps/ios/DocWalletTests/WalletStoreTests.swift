@@ -397,6 +397,48 @@ final class WalletStoreTests: XCTestCase {
         XCTAssertEqual(again.documents, 0)
     }
 
+    /// The education and clearance types keep their type and their numbers' protection through a backup.
+    func testNewTypesRoundTripThroughBackup() async throws {
+        let holder = try store.createHolder(name: "Sam Sample")
+        var ids: [DocumentType: UUID] = [:]
+        for (type, key, number) in [
+            (DocumentType.degree, "certificate_number", "UOE-2019-04512"),
+            (.policeClearance, "certificate_number", "PCC-2026-778812"),
+            (.professionalLicence, "document_number", "MC-7712345"),
+        ] {
+            let draft = DocumentDraft(
+                type: type, holderID: holder.id, defaultReminderDays: AppSettings.defaultReminderDays(for: type))
+            draft.set(key, number)
+            if type.template.expiryDateKey != nil { draft.set("expiry_date", "2027-03-01") }
+            ids[type] = try store.save(draft).id
+        }
+        let backup = try await store.exportBackup(password: "correct horse").data
+        let other = try TestWallet()
+        defer { other.cleanUp() }
+        let counts = try await other.store.importBackup(backup, password: "correct horse")
+        XCTAssertEqual(counts.documents, 3)
+
+        let degree = try XCTUnwrap(other.store.document(id: ids[.degree]!))
+        XCTAssertEqual(degree.type, .degree)
+        XCTAssertNil(degree.reminderDays)
+        let degreeNumber = try XCTUnwrap(degree.fields.first { $0.key == "certificate_number" })
+        XCTAssertFalse(degreeNumber.isProtected)
+        XCTAssertEqual(degreeNumber.plainValue, "UOE-2019-04512")
+
+        let clearance = try XCTUnwrap(other.store.document(id: ids[.policeClearance]!))
+        XCTAssertEqual(clearance.type, .policeClearance)
+        XCTAssertEqual(clearance.expiryDate, "2027-03-01")
+        XCTAssertEqual(clearance.reminderDays, 30)
+        let reference = try XCTUnwrap(clearance.fields.first { $0.key == "certificate_number" })
+        XCTAssertTrue(reference.isProtected, "a clearance's number is protected by default")
+        XCTAssertNil(reference.plainValue)
+
+        let licence = try XCTUnwrap(other.store.document(id: ids[.professionalLicence]!))
+        XCTAssertEqual(licence.type, .professionalLicence)
+        XCTAssertEqual(licence.reminderDays, 90)
+        XCTAssertEqual(licence.fields.first { $0.key == "document_number" }?.plainValue, "MC-7712345")
+    }
+
     /// Builds a backup file directly, as an untrusted third party could.
     private func craftedBackup(fields: [FieldDto], attachments: [(AttachmentDto, Data)]) throws -> Data {
         let person = PersonDto(id: UUID().uuidString, displayName: "Sam", notes: nil, aliases: [])

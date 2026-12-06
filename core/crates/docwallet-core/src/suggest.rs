@@ -94,6 +94,12 @@ pub fn suggest_fields(document_type: DocumentType, ocr_text: &str, today: Date) 
     if document_type == DocumentType::DrivingLicence {
         push_numbered_licence_fields(ocr_text, &mut push);
     }
+    if matches!(
+        document_type,
+        DocumentType::Degree | DocumentType::PoliceClearance | DocumentType::ProfessionalLicence
+    ) {
+        push_certificate_fields(ocr_text, &mut push);
+    }
     if has("iban") {
         if let Some(iban) = find_iban(ocr_text) {
             push("iban", iban, true);
@@ -842,6 +848,64 @@ fn push_sex(text: &str, push: &mut impl FnMut(&str, String, bool)) {
     if let Some(value) = value {
         push("sex", value.into(), false);
     }
+}
+
+/// Labels of a certificate's own number, on degrees, clearance certificates and licences to practise.
+const CERTIFICATE_NUMBER_LABELS: &[&str] = &[
+    "certificate no",
+    "certificate number",
+    "reference no",
+    "reference number",
+    "registration no",
+    "registration number",
+    "serial no",
+    "serial number",
+    "证书编号",
+    "证书编码",
+];
+
+/// Labels of the day a degree was awarded.
+const AWARD_DATE_LABELS: &[&str] = &[
+    "date of award",
+    "date awarded",
+    "awarded on",
+    "conferred on",
+    "date of conferral",
+    "date of conferment",
+];
+
+/// The number and award date of a degree, clearance certificate or licence to practise, after their labels
+/// (on the label's row or the row below). The number goes to whichever number field the template has:
+/// a licence's `document_number`, the others' `certificate_number`. Never verified.
+fn push_certificate_fields(text: &str, push: &mut impl FnMut(&str, String, bool)) {
+    if let Some(number) = find_after_labels(text, CERTIFICATE_NUMBER_LABELS, find_labelled_number) {
+        push("certificate_number", number.clone(), false);
+        push("document_number", number, false);
+    }
+    if let Some(date) = find_after_labels(text, AWARD_DATE_LABELS, find_date) {
+        push("issue_date", date, false);
+    }
+}
+
+/// The first value `find` reads after one of `labels`: on the label's row, or on the row below when that
+/// row names no field of its own.
+fn find_after_labels(text: &str, labels: &[&str], find: fn(&str) -> Option<String>) -> Option<String> {
+    let lines: Vec<String> = text.lines().map(fold_label_text).collect();
+    lines.iter().enumerate().find_map(|(i, line)| {
+        let end = labels
+            .iter()
+            .filter_map(|l| label_positions(line, l).next().map(|p| p + l.len()))
+            .max()?;
+        find(&line[end..]).or_else(|| {
+            lines
+                .get(i + 1)
+                .filter(|next| {
+                    !has_field_label(next)
+                        && !labels.iter().any(|l| label_positions(next, l).next().is_some())
+                })
+                .and_then(|next| find(next))
+        })
+    })
 }
 
 /// Visa category and number of entries, printed after their labels: "CATEGORY L ENTRIES M(多)".
@@ -2108,5 +2172,56 @@ mod tests {
         assert_eq!(get("document_number").value, "D23145890");
         assert_eq!(get("date_of_birth").value, "1974-08-12");
         assert_eq!(get("sex").value, "F");
+    }
+
+    #[test]
+    fn certificate_numbers_and_dates() {
+        let today = Date::new(2026, 6, 1).unwrap();
+        let got = |t: DocumentType, text: &str| -> Vec<(String, String)> {
+            let mut v: Vec<(String, String)> = suggest_fields(t, text, today)
+                .into_iter()
+                .map(|s| (s.key, s.value))
+                .collect();
+            v.sort();
+            v
+        };
+        let pairs = |v: &[(&str, &str)]| -> Vec<(String, String)> {
+            let mut v: Vec<(String, String)> =
+                v.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            v.sort();
+            v
+        };
+        let degree = "UNIVERSITY OF EXAMPLE\nBachelor of Engineering\nDate of award: 30 June 2019\n\
+                      Certificate No. UOE-2019-04512";
+        assert_eq!(
+            got(DocumentType::Degree, degree),
+            pairs(&[
+                ("certificate_number", "UOE-2019-04512"),
+                ("issue_date", "2019-06-30")
+            ])
+        );
+        let cn_degree = "学士学位证书\n证书编号：1000342019001234";
+        assert_eq!(
+            got(DocumentType::Degree, cn_degree),
+            pairs(&[("certificate_number", "1000342019001234")])
+        );
+        let clearance = "POLICE CLEARANCE CERTIFICATE\nReference Number\nPCC/2026/778812\n\
+                         Date of issue 12.03.2026\nValid until 12.09.2026";
+        assert_eq!(
+            got(DocumentType::PoliceClearance, clearance),
+            pairs(&[
+                ("certificate_number", "PCC/2026/778812"),
+                ("expiry_date", "2026-09-12"),
+                ("issue_date", "2026-03-12"),
+            ])
+        );
+        let licence = "MEDICAL COUNCIL\nLicence to practise\nRegistration No 7712345\nExpiry date 31/12/2027";
+        assert_eq!(
+            got(DocumentType::ProfessionalLicence, licence),
+            pairs(&[("document_number", "7712345"), ("expiry_date", "2027-12-31")])
+        );
+        // A clearance doesn't take the holder's resident ID as its number.
+        let cn_clearance = "无犯罪记录证明\n身份证号码 11010519491231002X";
+        assert_eq!(got(DocumentType::PoliceClearance, cn_clearance), pairs(&[]));
     }
 }

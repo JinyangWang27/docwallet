@@ -33,6 +33,9 @@ pub enum DocumentType {
     InsuranceCard,
     BirthCertificate,
     MarriageCertificate,
+    Degree,
+    PoliceClearance,
+    ProfessionalLicence,
     Other,
 }
 
@@ -44,6 +47,7 @@ pub enum DocumentCategory {
     Finance,
     Insurance,
     Civil,
+    Education,
     Other,
 }
 

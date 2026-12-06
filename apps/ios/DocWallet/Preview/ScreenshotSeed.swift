@@ -61,6 +61,30 @@
             if ProcessInfo.processInfo.arguments.contains("-seedVersions") {
                 try addMarriageCertificate(store, holder: emma, zh: zh)
             }
+            if ProcessInfo.processInfo.arguments.contains("-seedNewTypes") { try addNewTypes() }
+
+            /// A degree, a police clearance and a professional licence, for screenshots of those types only (the
+            /// App Store set leaves them out).
+            func addNewTypes() throws {
+                try add(.degree, emma, [
+                    "qualification": zh ? "工学学士" : "Bachelor of Engineering",
+                    "field_of_study": zh ? "计算机科学与技术" : "Computer Science",
+                    "institution": zh ? "示例大学" : "University of Example", "issuing_country": country,
+                    "issue_date": "2010-06-30", "certificate_number": "UOE-2010-04512",
+                ])
+                try add(.policeClearance, emma, [
+                    "issuing_authority": zh ? "示例市公安局" : "Example Police Records Office", "issuing_country": country,
+                    "certificate_number": "PCC-2026-778812", "issue_date": day(-80), "expiry_date": day(10),
+                    "purpose": zh ? "签证申请" : "Visa application",
+                ])
+                try add(.professionalLicence, emma, [
+                    "profession": zh ? "执业医师" : "Medical Practitioner",
+                    "issuing_authority": zh ? "示例市卫生健康委员会" : "Example Medical Council",
+                    "document_number": "MC-7712345", "issuing_country": country, "issue_date": "2021-01-01",
+                    "expiry_date": day(400),
+                ])
+            }
+
             // A backup "just made", so the first-run backup prompt doesn't fill the wallet screenshot.
             UserDefaults.standard.set(Date.now.addingTimeInterval(60).timeIntervalSince1970, forKey: AppSettings.lastBackupKey)
         }
