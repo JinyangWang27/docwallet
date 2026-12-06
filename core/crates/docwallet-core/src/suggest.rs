@@ -109,7 +109,179 @@ pub fn suggest_fields(document_type: DocumentType, ocr_text: &str, today: Date) 
             push("card_expiry", exp, false);
         }
     }
+    // A whole name after one "Name" label (UAE driving licences and Emirates ID cards), split here. Last,
+    // and only when nothing above found a surname or given names: the MRZ and specific labels win.
+    let has_name = out.iter().any(|s| s.key == "surname" || s.key == "given_names");
+    if FULL_NAME_TYPES.contains(&document_type) && has("surname") && has("given_names") && !has_name {
+        if let Some(name) = find_full_name(ocr_text) {
+            let (surname, given) = split_full_name(&name);
+            for (key, value) in [("surname", surname), ("given_names", given)] {
+                if !value.is_empty() {
+                    out.push(FieldSuggestion {
+                        key: key.into(),
+                        value,
+                        verified: false,
+                    });
+                }
+            }
+        }
+    }
     out
+}
+
+/// Documents read with `find_full_name`: cards that print the whole name after one "Name" label, such as
+/// UAE driving licences and Emirates ID cards (which expatriates hold as their residence permit). Not
+/// passports and visas: their MRZ names the holder, and a bare "Name" there is often another person's
+/// (a sponsor's, a parent's).
+const FULL_NAME_TYPES: [DocumentType; 3] = [
+    DocumentType::DrivingLicence,
+    DocumentType::NationalId,
+    DocumentType::ResidencePermit,
+];
+
+/// Labels of a whole name. English first: a Latin name is what the name fields hold.
+const FULL_NAME_LABELS: [&str; 3] = ["name", "الاسم", "الإسم"];
+
+/// Words of other fields' labels that are never part of a name: a row holding one is a label, not the
+/// name (e.g. "Nationality" below an empty "Name" row).
+const NOT_NAME_WORDS: &[&str] = &[
+    "nationality",
+    "profession",
+    "occupation",
+    "sex",
+    "gender",
+    "licence",
+    "license",
+    "date",
+    "birth",
+    "issue",
+    "expiry",
+    "place",
+    "traffic",
+    "card",
+    "number",
+    "signature",
+    "blood",
+    "emirates",
+    "of",
+];
+
+/// The whole name after a "Name" (or Arabic "الاسم") label: on its row ("Name ABDULLAH ALI", "Name: …",
+/// "Name ABDULLAH ALI الاسم …") or on one of the two rows below a label row, skipping a row in Arabic only
+/// (the Arabic name). Only the Latin part is taken: an Arabic-only name gives nothing. The label must
+/// start the row's Latin text, so "Cardholder name", "Bank name" and "Mother's name" don't count, nor
+/// "Name of father"; "Surname" and "Given names" aren't the whole word.
+fn find_full_name(text: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    // A document labelling its surname or given names splits the name itself, even where those labels'
+    // values couldn't be read.
+    if lines.iter().any(|l| has_name_part_label(&fold_label_text(l))) {
+        return None;
+    }
+    let latin = |c: char| c.is_alphabetic() && (c as u32) < 0x250;
+    // The Latin name at the start of `s`, up to the first character in another script or a digit.
+    let name_in = |s: &str| -> Option<String> {
+        let s = s.trim_start_matches(|c: char| !latin(c));
+        let end = s
+            .find(|c: char| !(latin(c) || " '-.".contains(c)))
+            .unwrap_or(s.len());
+        let s = s[..end].trim_matches(|c: char| c.is_whitespace() || ".-'".contains(c));
+        let words: Vec<String> = s.split_whitespace().map(fold_label_text).collect();
+        let ok = s.chars().filter(|&c| latin(c)).count() >= 2
+            && s.starts_with(|c: char| latin(c) && c.is_uppercase())
+            && !words
+                .iter()
+                .any(|w| NOT_NAME_WORDS.contains(&w.trim_matches('.')))
+            && !has_field_label(s);
+        ok.then(|| s.split_whitespace().collect::<Vec<_>>().join(" "))
+    };
+    let is_label_row = |line: &str| has_field_label(line) || label_end(line).is_some();
+    FULL_NAME_LABELS.iter().find_map(|label| {
+        lines.iter().enumerate().find_map(|(i, line)| {
+            let end = full_name_label_end(line, label)?;
+            let rest = &line[end..];
+            let rest = rest.trim_start_matches(|c: char| c.is_whitespace() || ":：.-/".contains(c));
+            // Up to another field's label on the row: "Name: SAM SAMPLE Date of Birth …".
+            let folded = fold_label_text(rest);
+            let stop = LABELS
+                .iter()
+                .chain(PLACE_LABELS.iter())
+                .flat_map(|(_, labels)| labels.iter())
+                .filter_map(|l| label_positions(&folded, l).next())
+                .min()
+                .map_or(rest.len(), |p| unfolded_offset(rest, &folded, p));
+            let inline = &rest[..stop];
+            if inline.chars().any(latin) {
+                return name_in(inline);
+            }
+            // A label row ("Name", "Name الاسم", "الاسم سام"): the name is on a row below.
+            lines[i + 1..]
+                .iter()
+                .take(2)
+                .take_while(|next| !is_label_row(next))
+                .find(|next| next.chars().any(latin))
+                .and_then(|next| name_in(next))
+        })
+    })
+}
+
+/// Where a whole-name label ends in `line`, if the row starts with it (after any non-Latin text, such as
+/// an Arabic label printed first) and it isn't part of a longer label ("Name of father", "Name/Surname").
+fn full_name_label_end(line: &str, label: &str) -> Option<usize> {
+    let folded = fold_label_text(line);
+    let p = folded.match_indices(label).map(|(p, _)| p).find(|&p| {
+        let before = folded[..p].chars().next_back();
+        let after = folded[p + label.len()..].chars().next();
+        !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+    })?;
+    // Nothing Latin before the label: "Cardholder name", "Bank name", "Mother's name" are other fields.
+    if folded[..p]
+        .chars()
+        .any(|c| c.is_alphabetic() && (c as u32) < 0x250)
+    {
+        return None;
+    }
+    let end = p + label.len();
+    let rest = folded[end..].trim_start_matches(|c: char| c.is_whitespace() || ":：.-/".contains(c));
+    let first = rest.split_whitespace().next().unwrap_or("");
+    if ["of", "s", "(s)"].contains(&first) || has_name_part_label(rest) {
+        return None;
+    }
+    Some(unfolded_offset(line, &folded, end))
+}
+
+/// Whether a (folded) row holds a surname or given-name label.
+fn has_name_part_label(folded: &str) -> bool {
+    NAME_LABELS.iter().flat_map(|(_, labels)| labels.iter()).any(|l| {
+        folded.match_indices(l).any(|(p, _)| {
+            let before = folded[..p].chars().next_back();
+            let after = folded[p + l.len()..].chars().next();
+            !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+        })
+    })
+}
+
+/// Where any whole-name label ends in a row that starts with one.
+fn label_end(line: &str) -> Option<usize> {
+    FULL_NAME_LABELS.iter().find_map(|l| full_name_label_end(line, l))
+}
+
+/// Particles that belong to the family name that follows them ("Al Cadi", "Bin Rashid").
+const FAMILY_NAME_PARTICLES: &[&str] = &["al", "el", "bin", "bint", "ibn", "abu", "bu", "ben"];
+
+/// Splits a whole name, printed given name first, into (surname, given names). The surname is the last
+/// word, with a particle directly before it ("Abdullah Ali Al Cadi" → "Al Cadi" / "Abdullah Ali"); a
+/// particle is only taken while a given name is left. A single word is a given name only.
+pub(crate) fn split_full_name(name: &str) -> (String, String) {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    if words.len() < 2 {
+        return (String::new(), words.join(" "));
+    }
+    let mut start = words.len() - 1;
+    if start >= 2 && FAMILY_NAME_PARTICLES.contains(&words[start - 1].to_lowercase().as_str()) {
+        start -= 1;
+    }
+    (words[start..].join(" "), words[..start].join(" "))
 }
 
 fn push_mrz(m: &MrzResult, push: &mut impl FnMut(&str, String, bool)) {
@@ -1439,10 +1611,113 @@ mod tests {
         assert_eq!(get("date_of_birth").value, "1990-02-01");
         assert_eq!(get("issue_date").value, "2025-10-16");
         assert_eq!(get("expiry_date").value, "2027-10-15");
+        assert_eq!(get("surname").value, "SAMPLE");
+        assert_eq!(get("given_names").value, "SAM");
         assert!(
             s.iter().all(|x| !x.verified),
             "labelled values have no check digits"
         );
+    }
+
+    fn names(document_type: DocumentType, ocr: &str) -> (Option<String>, Option<String>) {
+        let s = suggest_fields(document_type, ocr, today());
+        let get = |k: &str| s.iter().find(|x| x.key == k).map(|x| x.value.clone());
+        (get("surname"), get("given_names"))
+    }
+
+    fn name(surname: &str, given: &str) -> (Option<String>, Option<String>) {
+        (Some(surname.into()), Some(given.into()))
+    }
+
+    #[test]
+    fn whole_name_on_uae_licences() {
+        use DocumentType::DrivingLicence as D;
+        // Label and name on one row, with the Arabic label and name beside it (synthetic names).
+        let same_row =
+            "Driving License\nLicense No. 1234567\nName SAMI KHALID AL SAMPLE الاسم سامي خالد\nNationality";
+        assert_eq!(names(D, same_row), name("AL SAMPLE", "SAMI KHALID"));
+        // "Name:" with the value in title case, and a label after it on the same row.
+        let colon = "Name: Sami Khalid Bin Sample Date of Birth: 01/02/1990";
+        assert_eq!(names(D, colon), name("Bin Sample", "Sami Khalid"));
+        // The label on its own row (with its Arabic translation), the Arabic name, then the English one.
+        let row_above =
+            "License No. 1234567\nName الاسم\nسامي خالد السامبل\nSAMI KHALID AL-SAMPLE\nNationality";
+        assert_eq!(names(D, row_above), name("AL-SAMPLE", "SAMI KHALID"));
+        let row_above_plain = "Name\nSAMI KHALID SAMPLE\nDate of Birth 01-02-1990";
+        assert_eq!(names(D, row_above_plain), name("SAMPLE", "SAMI KHALID"));
+        // The Arabic label first, the English name on the row below.
+        let arabic_label = "الاسم\nSAMI SAMPLE\nNationality";
+        assert_eq!(names(D, arabic_label), name("SAMPLE", "SAMI"));
+        // The Arabic rows before the English ones: the English name still wins.
+        let arabic_first = "الاسم سامي السامبل\nName SAMI AL SAMPLE";
+        assert_eq!(names(D, arabic_first), name("AL SAMPLE", "SAMI"));
+        // One word: a given name only.
+        assert_eq!(names(D, "Name SAMI\nNationality"), (None, Some("SAMI".into())));
+    }
+
+    #[test]
+    fn whole_name_label_does_not_fire_where_wrong() {
+        use DocumentType::*;
+        let none = (None, None);
+        // Not a name label at all, or another field's name.
+        for ocr in [
+            "Cardholder Name SAMI SAMPLE",
+            "Bank Name SAMPLE BANK",
+            "Mother's name SAMIRA SAMPLE",
+            "Name of father KHALID SAMPLE",
+            "Name(s) SAMI",
+            "Name\nNationality\nUnited Arab Emirates",
+            "Name\nLicense No. 1234567",
+            // An Arabic-only name: the fields hold Latin names.
+            "الاسم سامي السامبل",
+            "Name الاسم\nسامي السامبل\nLicense No. 1234567",
+        ] {
+            assert_eq!(names(DrivingLicence, ocr), none, "{ocr}");
+        }
+        // Specific labels win, and so does a "Name / Surname" row's surname label.
+        assert_eq!(
+            names(
+                DrivingLicence,
+                "Surname: SAMPLE\nGiven names: SAMI\nName SOMEONE ELSE"
+            ),
+            name("SAMPLE", "SAMI")
+        );
+        assert_eq!(
+            names(ResidencePermit, "Name / Surname\nSAMPLE\nGiven names\nSAMI"),
+            name("SAMPLE", "SAMI")
+        );
+        // A document with surname or given-name labels is never read as a whole name, even when those
+        // labels' values can't be read (German "Name" is the surname).
+        assert_eq!(names(DrivingLicence, "Surname SAMPLE\nName SOMEONE ELSE"), none);
+        assert_eq!(names(ResidencePermit, "Name / Surname / Nom\nSAMPLE"), none);
+        assert_eq!(
+            names(
+                NationalId,
+                "Name\nSAMPLE\nVornamen / Given names / Prénoms\n12345"
+            ),
+            none
+        );
+        // Documents with an MRZ, or without name fields, aren't read.
+        assert_eq!(names(Passport, "Name SAMI SAMPLE"), none);
+        assert_eq!(names(Visa, "Name SAMI SAMPLE"), none);
+    }
+
+    #[test]
+    fn whole_name_split() {
+        let split = split_full_name;
+        assert_eq!(
+            split("Abdullah Ali Al Cadi"),
+            ("Al Cadi".into(), "Abdullah Ali".into())
+        );
+        assert_eq!(split("Sami bin Sample"), ("bin Sample".into(), "Sami".into()));
+        assert_eq!(split("Sami Al-Sample"), ("Al-Sample".into(), "Sami".into()));
+        assert_eq!(
+            split("Sami Khalid Sample"),
+            ("Sample".into(), "Sami Khalid".into())
+        );
+        // A particle is not taken when no given name would be left.
+        assert_eq!(split("Al Sample"), ("Sample".into(), "Al".into()));
+        assert_eq!(split("Sami"), (String::new(), "Sami".into()));
     }
 
     #[test]
