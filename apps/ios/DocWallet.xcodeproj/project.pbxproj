@@ -28,6 +28,7 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		D0C00000000000000000CFG1 /* Shared.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Shared.xcconfig; path = Config/Shared.xcconfig; sourceTree = "<group>"; };
 		D0C0000000000000000000R1 /* DocWallet.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DocWallet.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D0C0000000000000000000R2 /* DocWalletTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DocWalletTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		D0C0000000000000000000R3 /* DocWalletUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DocWalletUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -80,6 +81,7 @@
 		D0C000000000000000000002 = {
 			isa = PBXGroup;
 			children = (
+				D0C00000000000000000CFG1 /* Shared.xcconfig */,
 				D0C0000000000000000000G1 /* DocWallet */,
 				D0C0000000000000000000G2 /* DocWalletTests */,
 				D0C0000000000000000000G3 /* DocWalletUITests */,
@@ -277,6 +279,7 @@
 /* Begin XCBuildConfiguration section */
 		D0C0000000000000000000C1 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = D0C00000000000000000CFG1 /* Shared.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
@@ -328,6 +331,7 @@
 		};
 		D0C0000000000000000000C2 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = D0C00000000000000000CFG1 /* Shared.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
@@ -382,7 +386,6 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 9;
-				DEVELOPMENT_TEAM = YBHV598MUV;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = DocWallet;
@@ -416,7 +419,6 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 9;
-				DEVELOPMENT_TEAM = YBHV598MUV;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = DocWallet;

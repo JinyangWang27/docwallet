@@ -15,3 +15,8 @@ fi
 rustup show active-toolchain >/dev/null 2>&1 || rustup default stable
 
 "$IOS/scripts/build-core.sh"
+
+# The signing team is not in the project (see Config/Shared.xcconfig). Xcode Cloud provides it.
+if [ -n "${CI_TEAM_ID:-}" ]; then
+  echo "DEVELOPMENT_TEAM = $CI_TEAM_ID" > "$IOS/Config/Local.xcconfig"
+fi

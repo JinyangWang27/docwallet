@@ -69,3 +69,5 @@ Packages/DocWalletCore/Sources/DocWalletCore/docwallet_core.swift
 Packages/DocWalletCore/CORE_REVISION
 Packages/DocWalletCore/.build/
 build/
+# Per-developer signing settings (see Config/Shared.xcconfig)
+Config/Local.xcconfig
