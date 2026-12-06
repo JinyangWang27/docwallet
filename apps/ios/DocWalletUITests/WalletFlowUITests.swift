@@ -54,6 +54,9 @@ final class WalletFlowUITests: XCTestCase {
 
         // Unlocked session (a new wallet has nothing to unlock yet): protected values show until the eye hides them.
         row.tap()
+        // The one-time tip about protected details sits above them on a fresh install.
+        let tip = app.buttons["dismissProtectionTip"]
+        if tip.waitForExistence(timeout: 5) { tip.tap() }
         XCTAssertTrue(showing("PERSON", in: app).waitForExistence(timeout: 5))
         XCTAssertTrue(showing("X0000000", in: app).waitForExistence(timeout: 10), "shown by default while unlocked")
         app.buttons["toggleProtected"].tap()
