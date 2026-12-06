@@ -75,11 +75,10 @@ struct DocumentDetailView: View {
                 Button { addingVersion = true } label: { Label("Add Version…", systemImage: "plus.square.on.square") }
                     .accessibilityIdentifier("addVersion")
             }
-            if document.versions.count > 1 {
-                ToolbarItem(placement: .secondaryAction) {
-                    Button { managingVersions = true } label: { Label("Manage Versions…", systemImage: "square.stack") }
-                        .accessibilityIdentifier("manageVersions")
-                }
+            // Also with one version: its kind, language and label can be described without adding another.
+            ToolbarItem(placement: .secondaryAction) {
+                Button { managingVersions = true } label: { Label("Manage Versions…", systemImage: "square.stack") }
+                    .accessibilityIdentifier("manageVersions")
             }
             ToolbarItem(placement: .secondaryAction) {
                 Button { exportPDF() } label: { Label("Export as PDF", systemImage: "square.and.arrow.up") }

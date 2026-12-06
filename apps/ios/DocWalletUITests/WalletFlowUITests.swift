@@ -527,6 +527,8 @@ final class WalletFlowUITests: XCTestCase {
         let confirm = app.buttons["confirmDeleteVersion"].firstMatch
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
         confirm.tap()
+        XCTAssertFalse(app.buttons["manageVersion.1"].waitForExistence(timeout: 2))
+        app.buttons["Done"].firstMatch.tap()
         let page = app.buttons["attachment.0"]
         XCTAssertTrue(page.waitForExistence(timeout: 5), "the original's page is still there")
         XCTAssertFalse(app.buttons["version.0"].exists, "one version again: no version UI")

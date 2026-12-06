@@ -412,7 +412,9 @@ pub fn wallet_schema_version() -> u32 {
 }
 
 #[uniffi::export]
-pub fn encode_wallet(wallet: WalletDto) -> Result<String, CoreError> {
+pub fn encode_wallet(mut wallet: WalletDto) -> Result<String, CoreError> {
+    // DTOs are always in the current shape (older ones are upgraded when decoded), so say so.
+    wallet.schema_version = core::model::SCHEMA_VERSION;
     serde_json::to_string(&wallet).map_err(|e| CoreError::InvalidWallet {
         reason: e.to_string(),
     })

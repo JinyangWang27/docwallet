@@ -71,40 +71,60 @@ pub fn normalize_language_tag(tag: &str) -> Option<String> {
     if tag.is_empty() || tag.len() > 35 {
         return None;
     }
-    let mut parts = tag.split(['-', '_']);
-    let language = parts.next()?;
-    if !(2..=3).contains(&language.len()) || !language.chars().all(|c| c.is_ascii_alphabetic()) {
+    let parts: Vec<&str> = tag.split(['-', '_']).collect();
+    if parts
+        .iter()
+        .any(|p| p.is_empty() || p.len() > 8 || !p.chars().all(|c| c.is_ascii_alphanumeric()))
+    {
         return None;
     }
-    let mut out = language.to_ascii_lowercase();
-    // Once a singleton (extension or private use) starts, the rest is kept in lower case.
-    let mut in_extension = false;
-    let mut needs_subtag = false;
-    for (i, part) in parts.enumerate() {
-        if part.is_empty() || part.len() > 8 || !part.chars().all(|c| c.is_ascii_alphanumeric()) {
+    let letters = |p: &str| p.chars().all(|c| c.is_ascii_alphabetic());
+    let digits = |p: &str| p.chars().all(|c| c.is_ascii_digit());
+    let language = parts[0];
+    if !(2..=3).contains(&language.len()) || !letters(language) {
+        return None;
+    }
+    let mut out = vec![language.to_ascii_lowercase()];
+    // In order: script, region, variants; then extensions and private use, each a singleton with values.
+    let mut i = 1;
+    if let Some(p) = parts.get(i).filter(|p| p.len() == 4 && letters(p)) {
+        let (head, tail) = p.split_at(1);
+        out.push(head.to_ascii_uppercase() + &tail.to_ascii_lowercase());
+        i += 1;
+    }
+    if let Some(p) = parts
+        .get(i)
+        .filter(|p| (p.len() == 2 && letters(p)) || (p.len() == 3 && digits(p)))
+    {
+        out.push(p.to_ascii_uppercase());
+        i += 1;
+    }
+    while let Some(p) = parts
+        .get(i)
+        .filter(|p| p.len() >= 5 || (p.len() == 4 && p.starts_with(|c: char| c.is_ascii_digit())))
+    {
+        out.push(p.to_ascii_lowercase());
+        i += 1;
+    }
+    while i < parts.len() {
+        let singleton = parts[i];
+        if singleton.len() != 1 {
             return None;
         }
-        out.push('-');
-        let letters = part.chars().all(|c| c.is_ascii_alphabetic());
-        let digits = part.chars().all(|c| c.is_ascii_digit());
-        if part.len() == 1 || in_extension {
-            needs_subtag = part.len() == 1;
-            in_extension = true;
-            out.push_str(&part.to_ascii_lowercase());
-        } else if i == 0 && part.len() == 4 && letters {
-            let mut chars = part.chars();
-            out.extend(chars.next().map(|c| c.to_ascii_uppercase()));
-            out.push_str(&chars.as_str().to_ascii_lowercase());
-        } else if (part.len() == 2 && letters) || (part.len() == 3 && digits) {
-            out.push_str(&part.to_ascii_uppercase());
-        } else if part.len() >= 4 {
-            out.push_str(&part.to_ascii_lowercase());
-        } else {
-            return None;
+        let private = singleton.eq_ignore_ascii_case("x");
+        out.push(singleton.to_ascii_lowercase());
+        i += 1;
+        let start = i;
+        // Private use takes everything after it; an extension takes values of 2–8 characters.
+        while let Some(p) = parts.get(i).filter(|p| private || p.len() >= 2) {
+            out.push(p.to_ascii_lowercase());
+            i += 1;
+        }
+        if i == start {
+            return None; // a singleton with no value
         }
     }
-    // A singleton must be followed by at least one subtag.
-    (!needs_subtag).then_some(out)
+    Some(out.join("-"))
 }
 
 /// A version label as stored: whitespace collapsed, at most `MAX_VERSION_LABEL_CHARS` characters, `None`
@@ -166,9 +186,36 @@ mod tests {
         assert_eq!(n("sr-latn-rs").as_deref(), Some("sr-Latn-RS"));
         assert_eq!(n("de-CH-1996").as_deref(), Some("de-CH-1996"));
         assert_eq!(n("en-x-Legal").as_deref(), Some("en-x-legal"));
+        assert_eq!(
+            n("en-x-a-b").as_deref(),
+            Some("en-x-a-b"),
+            "private use takes single characters"
+        );
+        assert_eq!(n("de-u-co-phonebk").as_deref(), Some("de-u-co-phonebk"));
+        assert_eq!(
+            n("sl-rozaj-biske").as_deref(),
+            Some("sl-rozaj-biske"),
+            "several variants"
+        );
         assert_eq!(n("fil").as_deref(), Some("fil"));
         for bad in [
-            "", "e", "english", "zh--CN", "zh-", "-zh", "z1", "en-GB!", "ar-x", "en-a", "中文", "en-12",
+            "",
+            "e",
+            "english",
+            "zh--CN",
+            "zh-",
+            "-zh",
+            "z1",
+            "en-GB!",
+            "ar-x",
+            "en-a",
+            "中文",
+            "en-12",
+            "en-US-GB",
+            "en-a-b-foo",
+            "en-Latn-Latn",
+            "en-GB-Hant",
+            "en-a-b",
         ] {
             assert_eq!(n(bad), None, "{bad:?}");
         }

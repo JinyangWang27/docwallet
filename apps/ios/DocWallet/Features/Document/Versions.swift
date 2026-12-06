@@ -507,7 +507,7 @@ struct ManageVersionsView: View {
         deleting = nil
         do {
             try store.deleteVersion(version)
-            if document.versions.count < 2 { dismiss() }
+
         } catch {
             errorMessage = String(localized: "The version couldn't be deleted.")
         }

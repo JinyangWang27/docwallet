@@ -403,17 +403,14 @@ final class WalletStore {
         return try attachmentStore.read(attachment.id)
     }
 
-    /// Every page of a version, in order, for showing them together. Pages whose file is missing are left out.
+    /// Every page of a version, in order, for showing them together. Pages whose file is missing or can't be
+    /// decrypted are left out, so one damaged page doesn't hide the others.
     func versionPages(
         _ version: DocumentVersion, method: AuthMethod = .biometrics
     ) async throws -> [(attachment: DocumentAttachment, data: Data)] {
         try await authenticate(String(localized: "View \(version.title)"), method)
-        return try version.sortedAttachments.compactMap { attachment in
-            do {
-                return (attachment, try attachmentStore.read(attachment.id))
-            } catch AttachmentError.missing {
-                return nil
-            }
+        return version.sortedAttachments.compactMap { attachment in
+            (try? attachmentStore.read(attachment.id)).map { (attachment, $0) }
         }
     }
 
