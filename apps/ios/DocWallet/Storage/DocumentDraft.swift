@@ -1,0 +1,199 @@
+import DocWalletCore
+import Foundation
+import Observation
+
+/// Editable in-memory copy of a document. Plaintext of protected values only exists here after an
+/// authenticated unlock, and is dropped with the draft.
+struct DraftField: Identifiable, Equatable {
+    var id = UUID()
+    var key: String
+    var label: String
+    var kind: FieldKind
+    var sensitivity: Sensitivity
+    var isProtected: Bool
+    var isCustom: Bool
+    var value: String
+    /// The value suggested by a scan, if one was applied.
+    var scannedValue: String?
+
+    /// Filled from a scan and not edited since: the UI asks the user to check it.
+    var fromScan: Bool { scannedValue != nil && scannedValue == value }
+
+    var displayLabel: String { isCustom ? label : localizedFieldLabel(label) }
+    var normalized: String { normalizeField(kind: kind, value: value) }
+    var issue: ValidationIssue? { validateField(kind: kind, value: normalized) }
+    var hasForbiddenLabel: Bool { isCustom && isForbiddenFieldLabel(label: label) }
+}
+
+struct DraftAttachment: Identifiable {
+    var id = UUID()
+    var kind: AttachmentKind
+    var label: String
+    var pageCount: Int
+    /// Bytes for attachments added in this editing session; `nil` for already-stored ones.
+    var newData: Data?
+}
+
+@Observable
+final class DocumentDraft: Identifiable {
+    let existingID: UUID?
+    let type: DocumentType
+    var holderID: UUID?
+    /// Set when a scanned name matched no holder. Saving (while `holderID` is nil) then adds a person named after
+    /// the current name fields, so corrections to a misread name carry over.
+    var proposesNewHolder = false
+    var newHolderName: String? {
+        proposesNewHolder && !scannedName.isEmpty ? scannedName.capitalized : nil
+    }
+    private var scannedName: String {
+        ["given_names", "surname"]
+            .compactMap { key in fields.first { !$0.isCustom && $0.key == key }?.value }
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespaces)
+    }
+    /// True once a scan filled in the name fields; the name can then be remembered for the chosen person.
+    private(set) var hasScannedName = false
+    /// The user's answer to "remember this name for <person>"; only used while `nameToRemember` offers one.
+    var remembersScannedName = true
+    var title: String
+    var fields: [DraftField]
+    var attachments: [DraftAttachment]
+    var reminderDays: Int?
+
+    init(
+        existingID: UUID?, type: DocumentType, holderID: UUID?, title: String, fields: [DraftField],
+        attachments: [DraftAttachment], reminderDays: Int?
+    ) {
+        self.existingID = existingID
+        self.type = type
+        self.holderID = holderID
+        self.title = title
+        self.fields = fields
+        self.attachments = attachments
+        self.reminderDays = reminderDays
+    }
+
+    /// A new document pre-populated with the core template for `type`.
+    convenience init(type: DocumentType, holderID: UUID?, defaultReminderDays: Int?) {
+        let template = type.template
+        let fields = template.fields.map {
+            DraftField(
+                key: $0.key, label: $0.label, kind: $0.kind, sensitivity: $0.sensitivity,
+                isProtected: $0.sensitivity.protectedByDefault, isCustom: false, value: "")
+        }
+        self.init(
+            existingID: nil, type: type, holderID: holderID, title: type.localizedName, fields: fields,
+            attachments: [], reminderDays: template.expiryDateKey == nil ? nil : defaultReminderDays)
+    }
+
+    var template: DocumentTemplate { type.template }
+
+    /// Issue/expiry fields feed the plaintext index and reminders, so they cannot be protected.
+    func isDateIndexField(_ field: DraftField) -> Bool {
+        !field.isCustom && (field.key == template.issueDateKey || field.key == template.expiryDateKey)
+    }
+
+    var hasForbiddenField: Bool { fields.contains(where: \.hasForbiddenLabel) }
+
+    var canSave: Bool {
+        (holderID != nil || newHolderName != nil) && !title.trimmingCharacters(in: .whitespaces).isEmpty && !hasForbiddenField
+    }
+
+    func addCustomField() {
+        fields.append(
+            DraftField(
+                key: "custom", label: "", kind: .text, sensitivity: .sensitive, isProtected: true, isCustom: true,
+                value: ""))
+    }
+
+    /// Applies OCR suggestions the user accepted. Never overwrites a value the user typed differently
+    /// without being asked: callers pass only suggestions the user selected.
+    func apply(_ suggestions: [FieldSuggestion]) {
+        for s in suggestions {
+            guard let i = fields.firstIndex(where: { !$0.isCustom && $0.key == s.key }) else { continue }
+            fields[i].value = s.value
+            fields[i].scannedValue = s.value
+        }
+    }
+
+    /// Applies scan suggestions; when they include a name, picks the holder for it (see `matchHolder`).
+    func applyScan(_ suggestions: [FieldSuggestion], holders: [Holder]) {
+        apply(suggestions)
+        if suggestions.contains(where: { ["surname", "given_names"].contains($0.key) }) {
+            hasScannedName = true
+            matchHolder(in: holders)
+        }
+    }
+
+    /// Fills fields from a scan without asking, but only where that can't lose anything the user entered:
+    /// empty fields, and fields still holding an earlier scan's value unedited. A value the user entered stays
+    /// theirs even when the scan agrees with it (marking it as scanned would let a later scan replace it); one
+    /// the scan disagrees with is skipped and counted, so the UI can point to the review sheet.
+    @discardableResult
+    func autofill(_ suggestions: [FieldSuggestion], holders: [Holder]) -> (filled: Int, skipped: Int) {
+        var usable: [FieldSuggestion] = []
+        var skipped = 0
+        for s in suggestions {
+            guard let field = fields.first(where: { !$0.isCustom && $0.key == s.key }) else { continue }
+            if field.value.isEmpty || field.fromScan {
+                usable.append(s)
+            } else if field.value != s.value {
+                skipped += 1
+            }
+        }
+        applyScan(usable, holders: holders)
+        return (usable.count, skipped)
+    }
+
+    /// The scanned name when it isn't one `holder` is known by yet (e.g. a passport in Latin letters for a
+    /// person saved under a nickname or in another script). Saving can add it to the person's other names, so
+    /// the next scan finds them.
+    func nameToRemember(for holder: Holder?) -> String? {
+        guard hasScannedName, let holder else { return nil }
+        let scanned = Self.nameWords(scannedName)
+        guard !scanned.isEmpty, !Self.names(of: holder).contains(where: { Self.nameWords($0) == scanned }) else { return nil }
+        return scannedName.capitalized
+    }
+
+    private static func names(of holder: Holder) -> [String] { [holder.name] + holder.aliases }
+
+    /// Selects the one holder whose name, or one of their other names, has the same words as the given names
+    /// and surname (any order, ignoring case and accents). Several matches keep the current holder (or none). No match
+    /// proposes a new person "Given Surname" for a new document, added only when it is saved. A document that
+    /// already belongs to someone stays with them: a rescan must never move it.
+    func matchHolder(in holders: [Holder]) {
+        let scanned = Self.nameWords(scannedName)
+        guard !scanned.isEmpty else { return }
+        let matches = holders.filter { Self.names(of: $0).contains { Self.nameWords($0) == scanned } }
+        if matches.count == 1 {
+            holderID = matches[0].id
+            proposesNewHolder = false
+        } else if matches.isEmpty {
+            guard existingID == nil else { return }
+            holderID = nil
+            proposesNewHolder = true
+        } else {
+            // Several people match: keep an explicit choice, never add yet another person.
+            proposesNewHolder = false
+        }
+    }
+
+    /// Sorted, so word order doesn't matter but repeated words do ("Ali Ali" isn't "Ali").
+    private static func nameWords(_ name: String) -> [String] {
+        name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .split { !$0.isLetter }
+            .map(String.init)
+            .sorted()
+    }
+
+    /// Default label for the next attachment: front, back, then numbered pages.
+    func nextAttachmentLabel(for kind: AttachmentKind) -> String {
+        if kind == .pdf { return String(localized: "PDF") }
+        let images = attachments.filter { $0.kind == .image }.count
+        switch images {
+        case 0: return String(localized: "Front")
+        case 1: return String(localized: "Back")
+        default: return String(localized: "Page \(images + 1)")
+        }
+    }
+}

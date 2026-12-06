@@ -1,0 +1,210 @@
+import XCTest
+
+/// End-to-end flow on the simulator. Face ID itself can't be driven from UI tests, so these tests check that
+/// protected values stay masked; reveal/copy are covered by unit tests and the manual device checklist.
+final class WalletFlowUITests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    /// Tests run in English unless they pass another language; `nil` uses the app's own language setting
+    /// (so a choice left behind by `testLanguageSetting` can't leak into other tests).
+    private func launch(reset: Bool, language: String? = "en") -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["DOCWALLET_DATA_SUFFIX"] = "UITests"
+        if reset { app.launchArguments.append("-resetTestData") }
+        if let language { app.launchArguments += ["-AppleLanguages", "(\(language))"] }
+        app.launch()
+        return app
+    }
+
+    /// Scrolls in short steps: the form builds its rows lazily, so a full swipe can carry a row that is merely
+    /// hidden by the keyboard right off the screen, where it stops existing.
+    private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+        for _ in 0..<16 where !element.isHittable { from.press(forDuration: 0.05, thenDragTo: to) }
+    }
+
+    func testCreatePassportShowsValuesUntilHiddenAndLocksOnRelaunch() throws {
+        var app = launch(reset: true)
+
+        let name = app.textFields["onboardingName"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap()
+        name.typeText("Test Person")
+        app.buttons["getStarted"].tap()
+
+        XCTAssertTrue(app.staticTexts["No Documents Yet"].waitForExistence(timeout: 5))
+        app.buttons["addDocument"].firstMatch.tap()
+        app.buttons["type.passport"].tap()
+
+        let surname = app.textFields["field.surname"]
+        scrollTo(surname, in: app)
+        surname.tap()
+        surname.typeText("PERSON")
+        let number = app.textFields["field.document_number"]
+        scrollTo(number, in: app)
+        number.tap()
+        number.typeText("X0000000\n")  // return dismisses the keyboard
+        let save = app.buttons["saveDocument"]
+        for _ in 0..<8 where !save.exists { app.swipeDown() }  // the bar scrolls away on some devices
+        save.tap()
+
+        let row = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Passport'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        snapshot(app, "wallet")
+
+        // Unlocked session (a new wallet has nothing to unlock yet): protected values show until the eye hides them.
+        row.tap()
+        XCTAssertTrue(app.staticTexts["PERSON"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["X0000000"].waitForExistence(timeout: 5), "shown by default while unlocked")
+        app.buttons["toggleProtected"].tap()
+        XCTAssertTrue(app.staticTexts["Hidden"].waitForExistence(timeout: 5), "the eye masks protected values")
+        XCTAssertFalse(app.staticTexts["X0000000"].exists)
+        snapshot(app, "detail-hidden")
+        app.buttons["toggleProtected"].tap()
+        XCTAssertTrue(app.staticTexts["X0000000"].waitForExistence(timeout: 5))
+
+        // Relaunch: the wallet is locked until Face ID (which UI tests can't pass); nothing shows behind it.
+        app.terminate()
+        app = launch(reset: false)
+        XCTAssertTrue(app.buttons["unlock"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Passport'")).firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["X0000000"].exists)
+        snapshot(app, "locked")
+    }
+
+    func testCustomReminderDays() {
+        let app = launch(reset: true)
+        let name = app.textFields["onboardingName"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap()
+        name.typeText("Test Person")
+        app.buttons["getStarted"].tap()
+        app.buttons["addDocument"].firstMatch.tap()
+        app.buttons["type.passport"].tap()
+
+        // The form builds rows lazily, so the reminder row only exists once scrolled near it.
+        XCTAssertTrue(app.buttons["type.passport"].waitForExistence(timeout: 1) || app.navigationBars.firstMatch.exists)
+        // The reminder sits under "More details".
+        let more = app.buttons["moreDetails"]
+        for _ in 0..<15 where !(more.exists && more.isHittable) { app.swipeUp() }
+        more.tap()
+        let remind = app.buttons.matching(NSPredicate(format: "label CONTAINS 'days before expiry'")).firstMatch
+        for _ in 0..<15 where !(remind.exists && remind.isHittable) { app.swipeUp() }
+        XCTAssertTrue(remind.isHittable, app.debugDescription)
+        remind.tap()
+        app.buttons["Custom…"].tap()
+        let days = app.alerts.textFields.firstMatch
+        XCTAssertTrue(days.waitForExistence(timeout: 5))
+        days.typeText("400")
+        XCTAssertFalse(app.alerts.buttons["Set"].isEnabled, "outside 1–365")
+        days.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + "45")
+        app.alerts.buttons["Set"].tap()
+        XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS '45 days before expiry'")).firstMatch
+            .waitForExistence(timeout: 5))
+        snapshot(app, "custom-reminder")
+    }
+
+    func testExportDocumentAsPDF() {
+        let app = launch(reset: true)
+        let name = app.textFields["onboardingName"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap()
+        name.typeText("Test Person")
+        app.buttons["getStarted"].tap()
+        app.buttons["addDocument"].firstMatch.tap()
+        app.buttons["type.passport"].tap()
+        let surname = app.textFields["field.surname"]
+        scrollTo(surname, in: app)
+        surname.tap()
+        surname.typeText("PERSON\n")
+        let save = app.buttons["saveDocument"]
+        for _ in 0..<8 where !save.exists { app.swipeDown() }
+        save.tap()
+
+        let row = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Passport'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        XCTAssertTrue(app.staticTexts["PERSON"].waitForExistence(timeout: 5))
+        // Secondary actions sit in the toolbar's overflow menu.
+        let more = app.navigationBars.buttons.matching(NSPredicate(format: "label == 'More'")).firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        more.tap()
+        app.buttons["Export as PDF"].tap()
+        XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 10), "share sheet with the PDF")
+        // File actions (Markup only appears for a real PDF or image) prove the sheet received the file itself.
+        for action in ["Save to Files", "Print", "Markup"] {
+            XCTAssertTrue(app.descendants(matching: .any)[action].waitForExistence(timeout: 5), "share sheet offers \(action)")
+        }
+        snapshot(app, "export-share")
+    }
+
+    func testSimplifiedChinese() {
+        let app = launch(reset: true, language: "zh-Hans")
+        XCTAssertTrue(app.buttons["getStarted"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.buttons["getStarted"].label, "开始使用")
+        let name = app.textFields["onboardingName"]
+        name.tap()
+        name.typeText("测试")
+        app.buttons["getStarted"].tap()
+        XCTAssertTrue(app.staticTexts["还没有证件"].waitForExistence(timeout: 5))
+        app.buttons["addDocument"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["type.passport"].waitForExistence(timeout: 5))
+        snapshot(app, "zh-types")
+        app.buttons["type.passport"].tap()
+        XCTAssertTrue(app.staticTexts["护照号码"].waitForExistence(timeout: 5), "field labels from the core are localized")
+        snapshot(app, "zh-editor")
+    }
+
+    /// The choice is made in an English session (the launch argument wins over the stored choice), so the menus can
+    /// be found by their English labels whatever the simulator's language or a choice left by an earlier run; its
+    /// effect is checked in launches without the argument.
+    func testLanguageSetting() {
+        chooseLanguage("System")
+        let system = getStartedLabel()
+
+        // Switch to whichever language the system isn't using, so the check can't pass by accident.
+        let (option, expected) = system == "开始使用" ? ("English", "Get Started") : ("简体中文", "开始使用")
+        let app = chooseLanguage(option)
+        XCTAssertTrue(app.staticTexts["Close DocWallet in the app switcher and open it again to switch the language."].exists)
+        XCTAssertEqual(getStartedLabel(), expected, "the choice applies on the next launch")
+
+        chooseLanguage("System")
+        XCTAssertEqual(getStartedLabel(), system, "back to the system language")
+    }
+
+    private func getStartedLabel() -> String {
+        let app = launch(reset: true, language: nil)
+        XCTAssertTrue(app.buttons["getStarted"].waitForExistence(timeout: 10))
+        return app.buttons["getStarted"].label
+    }
+
+    @discardableResult
+    private func chooseLanguage(_ option: String) -> XCUIApplication {
+        let app = launch(reset: true)
+        onboard(app)
+        app.buttons["moreMenu"].tap()
+        app.buttons["Settings"].tap()
+        let picker = app.buttons["languagePicker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.tap()
+        app.buttons[option].tap()
+        return app
+    }
+
+    private func onboard(_ app: XCUIApplication) {
+        let name = app.textFields["onboardingName"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap()
+        name.typeText("Test")
+        app.buttons["getStarted"].tap()
+        XCTAssertTrue(app.buttons["addDocument"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    private func snapshot(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+}
