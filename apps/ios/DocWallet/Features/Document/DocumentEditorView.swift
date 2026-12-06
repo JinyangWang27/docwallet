@@ -103,7 +103,7 @@ struct DocumentEditorView: View {
                     typeRow
                     TextField("Title", text: $draft.title)
                         .accessibilityIdentifier("documentTitle")
-                    Picker("Holder", selection: $draft.holderID) {
+                    Picker("Holder", selection: Binding(get: { draft.holderID }, set: { draft.chooseHolder($0) })) {
                         if let name = draft.newHolderName { Text("\(name) (New)").tag(UUID?.none) }
                         ForEach(holders) { Text($0.name).tag(Optional($0.id)) }
                     }

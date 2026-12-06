@@ -91,11 +91,18 @@ final class AddFlowTests: XCTestCase {
         let draft = DocumentDraft(type: .passport, holderID: chosen.id, defaultReminderDays: 180)
         draft.applyScan(
             suggestFields(documentType: .passport, ocrText: Fixture.mrz, today: "2026-01-01"), holders: [chosen, anna])
-        draft.holderID = later
-
+        draft.chooseHolder(later)
         draft.retype(to: .bankCard, defaultReminderDays: nil)
-
         XCTAssertEqual(draft.holderID, later)
+
+        // Choosing the scan's pick explicitly (after another person) also stands.
+        let again = DocumentDraft(type: .passport, holderID: chosen.id, defaultReminderDays: 180)
+        again.applyScan(
+            suggestFields(documentType: .passport, ocrText: Fixture.mrz, today: "2026-01-01"), holders: [chosen, anna])
+        again.chooseHolder(chosen.id)
+        again.chooseHolder(anna.id)
+        again.retype(to: .bankCard, defaultReminderDays: nil)
+        XCTAssertEqual(again.holderID, anna.id)
     }
 
     func testRetypeKeepsAReminderTheUserChanged() {

@@ -129,8 +129,9 @@ final class DocumentDraft: Identifiable {
             return field
         } + old.filter(\.isCustom)
         // A person matched or proposed from the scanned name has no name left once the new type lacks name
-        // fields (or until the scan is read again for it): go back to the holder chosen before the scan.
-        if holderIsFromScan && scannedName.isEmpty {
+        // fields (or until the scan is read again for it): go back to the holder chosen before the scan. A
+        // proposed person left without a name can't be saved, so that holder comes back even if it was picked.
+        if scannedName.isEmpty && (holderIsFromScan || (proposesNewHolder && holderID == nil)) {
             proposesNewHolder = false
             holderID = holderBeforeScan
             scanPickedHolder = false
@@ -257,6 +258,12 @@ final class DocumentDraft: Identifiable {
             // Several people match: keep an explicit choice, never add yet another person.
             proposesNewHolder = false
         }
+    }
+
+    /// The user picked a holder: that choice stands, even if it is the person the scan picked.
+    func chooseHolder(_ id: UUID?) {
+        holderID = id
+        scanPickedHolder = false
     }
 
     /// Remembers the holder chosen before the first of a run of scan picks, so `retype` can go back to it.

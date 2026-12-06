@@ -4,7 +4,7 @@
 //! fails as surely as a missing one. Fields a case doesn't list are ones the specimen leaves blank or that
 //! the parser can't read yet; those are noted per case.
 
-use docwallet_core::{suggest_fields, Date, DocumentType};
+use docwallet_core::{detect_document_type, suggest_fields, Date, DocumentType};
 
 fn check(file: &str, text: &str, document_type: DocumentType, expected: &[(&str, &str)]) {
     let today = Date::parse_iso("2026-12-02").unwrap();
@@ -149,6 +149,28 @@ specimen!(
 
 // A sample with placeholders ("19**-**-**", "男/女"): no name may be taken from its labels.
 specimen!(cn_driving, "cn-driving.txt", DrivingLicence, []);
+
+// The same sample with a resident ID number as its licence number (证号): still a driving licence, and the
+// number, with the birth date it encodes, is filled in (licences have no sex field).
+#[test]
+fn cn_driving_with_resident_id() {
+    let text = include_str!("fixtures/specimens/cn-driving.txt").replace(
+        "证号 中华人民共和国居民身份证号码（或有效外籍证件号码）",
+        "证号 11010519491231002X",
+    );
+    let today = Date::parse_iso("2026-12-02").unwrap();
+    let detected = detect_document_type(&text, today).map(|d| d.document_type);
+    assert_eq!(detected, Some(DrivingLicence));
+    check(
+        "cn-driving.txt (with number)",
+        &text,
+        DrivingLicence,
+        &[
+            ("document_number", "11010519491231002X"),
+            ("date_of_birth", "1949-12-31"),
+        ],
+    );
+}
 
 // Not read yet: the sample's card number fails its check digit and OCR splits the expiry ("1 2/14").
 specimen!(cn_bank, "cn-bank.txt", BankCard, []);

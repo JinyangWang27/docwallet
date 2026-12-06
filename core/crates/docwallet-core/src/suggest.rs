@@ -33,8 +33,12 @@ pub fn suggest_fields(document_type: DocumentType, ocr_text: &str, today: Date) 
             push_mrz(&m, &mut push);
         }
     }
-    // Chinese resident ID card: after the MRZ (whose values win), before unverified labels.
-    if document_type == DocumentType::NationalId {
+    // Chinese resident ID card, and Chinese driving licence, whose number is the holder's resident ID number:
+    // after the MRZ (whose values win), before unverified labels.
+    if matches!(
+        document_type,
+        DocumentType::NationalId | DocumentType::DrivingLicence
+    ) {
         if let Some((number, birth)) = find_cn_resident_id(ocr_text, today) {
             // The 17th digit is odd for men and even for women.
             let sex = if (number.as_bytes()[16] - b'0') % 2 == 1 {
@@ -1624,9 +1628,15 @@ mod tests {
         none(&cn_id("19900230", "123")); // 30 February
         none(&cn_id("20270101", "123")); // born after today
         assert!(find_cn_resident_id(&format!("No. {id}."), today()).is_some());
-        // Only for national ID cards.
-        let s = suggest_fields(DocumentType::DrivingLicence, &id, today());
+        // Only for national ID cards and driving licences (whose number is the resident ID number).
+        let s = suggest_fields(DocumentType::Passport, &id, today());
         assert!(s.is_empty(), "{s:?}");
+        let s = suggest_fields(DocumentType::DrivingLicence, &id, today());
+        assert!(
+            s.iter()
+                .any(|x| x.key == "document_number" && x.value == id && x.verified),
+            "{s:?}"
+        );
     }
 
     #[test]
