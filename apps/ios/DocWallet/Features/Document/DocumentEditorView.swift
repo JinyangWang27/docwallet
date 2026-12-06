@@ -103,7 +103,7 @@ struct DocumentEditorView: View {
                     typeRow
                     TextField("Title", text: $draft.title)
                         .accessibilityIdentifier("documentTitle")
-                    Picker("Holder", selection: $draft.holderID) {
+                    Picker("Holder", selection: Binding(get: { draft.holderID }, set: { draft.chooseHolder($0) })) {
                         if let name = draft.newHolderName { Text("\(name) (New)").tag(UUID?.none) }
                         ForEach(holders) { Text($0.name).tag(Optional($0.id)) }
                     }
@@ -439,7 +439,7 @@ struct DocumentEditorView: View {
             let today = ISODay.today
             let texts = await OCRService.texts(for: attachments, cached: cached, today: today)
             guard !Task.isCancelled else { return }
-            draft.recognizedTexts.merge(texts) { _, new in new }
+            draft.remember(texts)
             let result = OCRService.suggestions(
                 texts: attachments.map { texts[$0.id] ?? "" }, for: type, today: today)
             recognizing = false
@@ -603,13 +603,16 @@ private struct DatePickerSheet: View {
     @State private var typed = ""
     @FocusState private var typing: Bool
 
-    /// The allowed days, unless the current value lies outside them (a scan, an old entry): it must still show.
+    /// The allowed days, unless the stored value lies outside them (a scan, an old entry): it must still show.
+    /// The wheel is then open, and Done only accepts an allowed day or the stored value itself.
     private var range: ClosedRange<Date> {
         let earliest = hint.earliest.flatMap(ISODay.date(from:)) ?? .distantPast
         let latest = hint.latest.flatMap(ISODay.date(from:)) ?? .distantFuture
-        guard earliest <= picked, picked <= latest else { return .distantPast ... .distantFuture }
+        guard hint.outOfRange(value, keeping: "") == nil else { return .distantPast ... .distantFuture }
         return earliest ... latest
     }
+
+    private var pickedDay: String { ISODay.string(from: picked) }
 
     private var typedDate: String? {
         let normalized = normalizeField(kind: .date, value: typed)
@@ -619,14 +622,18 @@ private struct DatePickerSheet: View {
     /// Why a typed day is outside the days the wheel allows, or `nil`. Typing the current value again is fine
     /// even when it lies outside them (a scan, an old entry).
     private var typedRangeIssue: Text? {
-        guard let typedDate, typedDate != value, let day = ISODay.date(from: typedDate) else { return nil }
-        if let latest = hint.latest, let last = ISODay.date(from: latest), day > last {
-            return Text("Can't be after \(ISODay.display(latest))")
+        typedDate.flatMap { rangeIssue(hint.outOfRange($0, keeping: value)) }
+    }
+
+    /// The same for the day on the wheel, which is open while the stored value lies outside the allowed days.
+    private var pickedRangeIssue: Text? { rangeIssue(hint.outOfRange(pickedDay, keeping: value)) }
+
+    private func rangeIssue(_ bound: DateFieldHint.Bound?) -> Text? {
+        switch bound {
+        case .after(let latest): Text("Can't be after \(ISODay.display(latest))")
+        case .before(let earliest): Text("Can't be before \(ISODay.display(earliest))")
+        case nil: nil
         }
-        if let earliest = hint.earliest, let first = ISODay.date(from: earliest), day < first {
-            return Text("Can't be before \(ISODay.display(earliest))")
-        }
-        return nil
     }
 
     var body: some View {
@@ -651,6 +658,8 @@ private struct DatePickerSheet: View {
                         Text("Not a valid date").foregroundStyle(.orange)
                     } else if let typedRangeIssue {
                         typedRangeIssue.foregroundStyle(.orange)
+                    } else if typed.isEmpty, let pickedRangeIssue {
+                        pickedRangeIssue.foregroundStyle(.orange)
                     }
                 }
             }
@@ -661,11 +670,13 @@ private struct DatePickerSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
                         if !typed.isEmpty { useTyped() } else {
-                            value = ISODay.string(from: picked)
+                            guard pickedRangeIssue == nil else { return }
+                            value = pickedDay
                             dismiss()
                         }
                     }
-                    .disabled(!typed.isEmpty && (typedDate == nil || typedRangeIssue != nil))
+                    .disabled(
+                        typed.isEmpty ? pickedRangeIssue != nil : (typedDate == nil || typedRangeIssue != nil))
                     .accessibilityIdentifier("dateDone")
                 }
             }
@@ -679,6 +690,23 @@ private struct DatePickerSheet: View {
         guard let typedDate, typedRangeIssue == nil else { return }
         value = typedDate
         dismiss()
+    }
+}
+
+extension DateFieldHint {
+    enum Bound: Equatable {
+        case after(String)
+        case before(String)
+    }
+
+    /// The bound `day` (`YYYY-MM-DD`) breaks, or `nil` when it is allowed. `kept`, the field's current value, is
+    /// always allowed, so a date from a scan or an old entry can be kept as it is but not swapped for another
+    /// out-of-range one.
+    func outOfRange(_ day: String, keeping kept: String) -> Bound? {
+        guard day != kept, let date = ISODay.date(from: day) else { return nil }
+        if let latest, let last = ISODay.date(from: latest), date > last { return .after(latest) }
+        if let earliest, let first = ISODay.date(from: earliest), date < first { return .before(earliest) }
+        return nil
     }
 }
 
