@@ -60,11 +60,13 @@ pub fn suggest_fields(document_type: DocumentType, ocr_text: &str, today: Date) 
         }
         push("given_names", given, false);
     }
-    // A degree's award date wins over a reissued certificate's "Date of issue".
-    if document_type == DocumentType::Degree {
-        if let Some(date) = find_after_labels(ocr_text, AWARD_DATE_LABELS, find_date) {
-            push("issue_date", date, false);
-        }
+    // A degree's `issue_date` is its award date: only a date printed as one counts, never a reissued
+    // certificate's "Date of issue" (dropped at the end when no award date was found).
+    let award_date = (document_type == DocumentType::Degree)
+        .then(|| find_after_labels(ocr_text, AWARD_DATE_LABELS, find_date))
+        .flatten();
+    if let Some(date) = award_date.clone() {
+        push("issue_date", date, false);
     }
     if let Some((issue, expiry)) = find_validity_period(ocr_text) {
         push("issue_date", issue.to_string(), false);
@@ -137,6 +139,9 @@ pub fn suggest_fields(document_type: DocumentType, ocr_text: &str, today: Date) 
                 }
             }
         }
+    }
+    if document_type == DocumentType::Degree && award_date.is_none() {
+        out.retain(|s| s.key != "issue_date");
     }
     out
 }
@@ -928,10 +933,7 @@ fn find_after_labels(text: &str, labels: &[&str], find: fn(&str) -> Option<Strin
         find(&line[end..]).or_else(|| {
             lines
                 .get(i + 1)
-                .filter(|next| {
-                    !has_field_label(next)
-                        && !labels.iter().any(|l| label_positions(next, l).next().is_some())
-                })
+                .filter(|next| field_label_starts(next).is_empty())
                 .and_then(|next| find(next))
         })
     })
@@ -2258,6 +2260,12 @@ mod tests {
             got(DocumentType::Degree, reissued),
             pairs(&[("issue_date", "2012-07-15")])
         );
+        // Without an award date a degree gets no date: a reissue date isn't the date awarded.
+        let reissue_only = "MASTER OF SCIENCE\nDate of issue 01.09.2024";
+        assert_eq!(got(DocumentType::Degree, reissue_only), pairs(&[]));
+        // An empty label's next row belongs to the field it names.
+        let empty_award = "BACHELOR OF ARTS\nDate of award\nCertificate No. 2019-06-30";
+        assert_eq!(got(DocumentType::Degree, empty_award), pairs(&[]));
         // A clearance doesn't take the holder's resident ID as its number.
         let cn_clearance = "无犯罪记录证明\n身份证号码 11010519491231002X";
         assert_eq!(got(DocumentType::PoliceClearance, cn_clearance), pairs(&[]));
