@@ -554,6 +554,8 @@ struct DateFieldInput: View {
                 }
             }
             .buttonStyle(.borderless)
+            // A set date reads as a value; only "Add Date" looks like an action.
+            .tint(value.isEmpty ? Color.accentColor : Color.primary)
             .accessibilityLabel(Text(label))
             .accessibilityValue(value.isEmpty ? Text("Not set") : Text(ISODay.display(value)))
             .accessibilityIdentifier(identifier)
