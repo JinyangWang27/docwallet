@@ -360,6 +360,15 @@ ZH = {
     "Protected details": "受保护的信息",
     "Show Full Screen": "全屏显示",
     "Tap a detail to copy it.": "点按某项信息即可复制。",
+    "A notification on this device before the document expires.": "证件到期前，在本设备上发出通知。",
+    "Add Date": "添加日期",
+    "Always protected": "始终受保护",
+    "Not set": "未设置",
+    "Or type it, e.g. 31.12.2030": "或直接输入，例如 31.12.2030",
+    "Protected Details": "受保护的信息",
+    "Protected Details…": "受保护的信息…",
+    "Protected details are encrypted on this device and hidden until DocWallet is unlocked. The defaults suit most people.": "受保护的信息在本设备上加密保存，在卡包解锁前不会显示。默认设置适合大多数人。",
+    "Sensitive details such as document numbers are protected automatically: encrypted, and hidden until DocWallet is unlocked.": "证件号码等敏感信息会自动受到保护：加密保存，并在卡包解锁前隐藏。",
     "—": "—",
 }
 

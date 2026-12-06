@@ -83,10 +83,7 @@ final class WalletFlowUITests: XCTestCase {
 
         // The form builds rows lazily, so the reminder row only exists once scrolled near it.
         XCTAssertTrue(app.buttons["type.passport"].waitForExistence(timeout: 1) || app.navigationBars.firstMatch.exists)
-        // The reminder sits under "More details".
-        let more = app.buttons["moreDetails"]
-        for _ in 0..<15 where !(more.exists && more.isHittable) { app.swipeUp() }
-        more.tap()
+        // The reminder is in view, not under "More details".
         let remind = app.buttons.matching(NSPredicate(format: "label CONTAINS 'days before expiry'")).firstMatch
         for _ in 0..<15 where !(remind.exists && remind.isHittable) { app.swipeUp() }
         XCTAssertTrue(remind.isHittable, app.debugDescription)
@@ -322,6 +319,50 @@ final class WalletFlowUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'Passport' AND label CONTAINS 'Leo'")).firstMatch.tap()
         XCTAssertTrue(app.buttons["fieldRow.document_number"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["dismissProtectionTip"].exists)
+    }
+
+    /// Editor: dates open on a sensible day and typed dates are normalised by the core; Cancel only asks when
+    /// something changed; protection is changed from its own sheet, not a lock on every row.
+    func testEditorDatesCancelAndProtection() {
+        let app = launch(reset: true)
+        onboard(app)
+        addManually(.passport, in: app)
+
+        // Nothing changed: Cancel closes without asking.
+        app.buttons["cancelEditing"].tap()
+        XCTAssertTrue(app.buttons["addDocument"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Discard Changes"].exists)
+
+        addManually(.passport, in: app)
+        let expiry = app.buttons["field.expiry_date"]
+        scrollTo(expiry, in: app)
+        XCTAssertEqual(expiry.value as? String, "Not set")
+        expiry.tap()
+        let wheel = app.pickerWheels.element(boundBy: 2)
+        XCTAssertTrue(wheel.waitForExistence(timeout: 5))
+        let year = Calendar.current.component(.year, from: .now)
+        XCTAssertTrue((wheel.value as? String).flatMap(Int.init).map { $0 > year } ?? false, "an expiry opens years ahead: \(String(describing: wheel.value))")
+        snapshot(app, "editor-date-picker")
+        let typed = app.textFields["typedDate"]
+        typed.tap()
+        typed.typeText("31.12.2030")
+        app.buttons["dateDone"].tap()
+        XCTAssertTrue(expiry.waitForExistence(timeout: 5))
+        XCTAssertTrue((expiry.value as? String)?.contains("2030") ?? false, "typed date normalised: \(String(describing: expiry.value))")
+
+        XCTAssertFalse(app.buttons["Protected"].exists, "no lock toggle on the rows")
+        let protection = app.buttons["protectionSettings"]
+        scrollTo(protection, in: app)
+        protection.tap()
+        XCTAssertTrue(app.navigationBars["Protected Details"].waitForExistence(timeout: 5))
+        snapshot(app, "editor-protection")
+        app.buttons["Done"].tap()
+
+        // Something changed: Cancel asks first.
+        app.buttons["cancelEditing"].tap()
+        XCTAssertTrue(app.buttons["Discard Changes"].waitForExistence(timeout: 5))
+        app.buttons["Discard Changes"].tap()
+        XCTAssertTrue(app.buttons["addDocument"].firstMatch.waitForExistence(timeout: 5))
     }
 
     private enum AddType: String { case passport }
