@@ -42,8 +42,8 @@ struct WalletView: View {
     @Query(sort: \WalletDocument.createdAt, order: .reverse) private var documents: [WalletDocument]
     @Query(sort: \Holder.createdAt) private var holders: [Holder]
     @State private var search = ""
+    /// The person whose documents are shown; `nil` shows everyone's.
     @State private var holderFilter: UUID?
-    @State private var categoryFilter: DocumentCategory?
     @State private var statusFilter = StatusFilter.all
     @State private var sort = WalletSort.recent
     @State private var showingAdd = false
@@ -55,11 +55,8 @@ struct WalletView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// Set when the app becomes active, so a snooze that ran out while the app was away is noticed.
     @State private var activeSince = Date.now
-    /// Comma-separated ids of collapsed home sections. "Recently added" repeats documents listed below it, so it
-    /// starts collapsed.
-    @AppStorage(AppSettings.collapsedSectionsKey) private var collapsedRaw = WalletView.recentSectionID
-
-    static let recentSectionID = "recent"
+    /// Comma-separated ids of collapsed home sections.
+    @AppStorage(AppSettings.collapsedSectionsKey) private var collapsedRaw = ""
 
     private var collapsed: Set<String> { Set(collapsedRaw.split(separator: ",").map(String.init)) }
 
@@ -69,16 +66,18 @@ struct WalletView: View {
         collapsedRaw = ids.sorted().joined(separator: ",")
     }
 
-    private var isFiltering: Bool {
-        !search.isEmpty || holderFilter != nil || categoryFilter != nil || statusFilter != .all
+    /// The chosen person's documents (everyone's when there is no choice).
+    private var scoped: [WalletDocument] {
+        guard let holderFilter else { return documents }
+        return documents.filter { $0.holder?.id == holderFilter }
     }
+
+    private var isFiltering: Bool { !search.isEmpty || statusFilter != .all }
 
     private var results: [WalletDocument] {
         let query = search.trimmingCharacters(in: .whitespaces)
-        let filtered = documents.filter { doc in
-            (holderFilter == nil || doc.holder?.id == holderFilter)
-                && (categoryFilter == nil || doc.type.category == categoryFilter)
-                && statusFilter.matches(doc.expiryStatus)
+        let filtered = scoped.filter { doc in
+            statusFilter.matches(doc.expiryStatus)
                 // Search covers non-sensitive metadata only; protected values are never indexed.
                 && (query.isEmpty || doc.title.localizedCaseInsensitiveContains(query)
                     || doc.type.localizedName.localizedCaseInsensitiveContains(query)
@@ -97,7 +96,7 @@ struct WalletView: View {
     }
 
     private var attention: [WalletDocument] {
-        documents.filter { $0.expiryStatus.needsAttention }.sorted { ($0.expiryDate ?? "") < ($1.expiryDate ?? "") }
+        scoped.filter { $0.expiryStatus.needsAttention }.sorted { ($0.expiryDate ?? "") < ($1.expiryDate ?? "") }
     }
 
     /// This phone holds the only copy until a backup exists, so say when one is missing or has fallen behind.
@@ -124,7 +123,7 @@ struct WalletView: View {
                     if documents.isEmpty {
                         emptyState
                     } else {
-                        filterChips
+                        if holders.count > 1 { holderSwitch }
                         if isFiltering {
                             resultsSection
                         } else {
@@ -138,14 +137,10 @@ struct WalletView: View {
                 .frame(maxWidth: .infinity)
             }
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("Wallet")
+            .navigationTitle(navigationTitle)
             .onChange(of: holders.map(\.id)) { _, ids in
                 // A deleted holder must not keep filtering (and hiding) everything.
-                if let filter = holderFilter, !ids.contains(filter) { holderFilter = nil }
-            }
-            .onChange(of: Set(documents.map(\.type.category))) { _, categories in
-                // Same for a category whose last document was deleted: its chip is gone too.
-                if let filter = categoryFilter, !categories.contains(filter) { categoryFilter = nil }
+                if let filter = holderFilter, !ids.contains(filter) || ids.count < 2 { holderFilter = nil }
             }
             .onChange(of: scenePhase) { _, phase in if phase == .active { activeSince = .now } }
             .searchable(text: $search, prompt: "Search documents")
@@ -158,17 +153,19 @@ struct WalletView: View {
         }
     }
 
+    private var navigationTitle: Text {
+        if let holder = holders.first(where: { $0.id == holderFilter }) { Text(holder.name) } else { Text("Wallet") }
+    }
+
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .topBarLeading) {
-            Menu {
-                Button { showingHolders = true } label: { Label("People", systemImage: "person.2") }
-                Button { showingTripCheck = true } label: { Label("Trip Check", systemImage: "airplane.departure") }
-                Button { showingSettings = true } label: { Label("Settings", systemImage: "gear") }
-            } label: {
-                Label("More", systemImage: "ellipsis.circle")
-            }
-            .accessibilityIdentifier("moreMenu")
+        ToolbarItemGroup(placement: .topBarLeading) {
+            Button { showingSettings = true } label: { Label("Settings", systemImage: "gearshape") }
+                .accessibilityIdentifier("settingsButton")
+            Button { showingHolders = true } label: { Label("People", systemImage: "person.2") }
+                .accessibilityIdentifier("peopleButton")
+            Button { showingTripCheck = true } label: { Label("Trip Check", systemImage: "airplane.departure") }
+                .accessibilityIdentifier("tripCheckButton")
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             if !documents.isEmpty {
@@ -201,34 +198,37 @@ struct WalletView: View {
         .padding(.top, 40)
     }
 
-    private var filterChips: some View {
+    /// Whose documents to show: everyone, or one person. The main switch when the wallet holds several people.
+    private var holderSwitch: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    if holders.count > 1 {
-                        ForEach(holders) { holder in
-                            Chip(title: holder.name, systemImage: "person", isOn: holderFilter == holder.id) {
-                                holderFilter = holderFilter == holder.id ? nil : holder.id
-                            }
-                        }
-                        Divider().frame(height: 20)
-                    }
-                    ForEach(DocumentCategory.all.filter { c in documents.contains { $0.type.category == c } }) { category in
-                        Chip(title: category.localizedName, systemImage: nil, isOn: categoryFilter == category) {
-                            categoryFilter = categoryFilter == category ? nil : category
-                        }
+            HStack(spacing: 8) {
+                HolderChip(name: String(localized: "Everyone"), initials: nil, isOn: holderFilter == nil) {
+                    holderFilter = nil
+                }
+                .accessibilityIdentifier("holder.everyone")
+                ForEach(holders) { holder in
+                    HolderChip(name: holder.name, initials: HolderChip.initials(of: holder.name), isOn: holderFilter == holder.id) {
+                        holderFilter = holder.id
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 4)
             }
-            .padding(.horizontal, -16)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 4)
+        }
+        .padding(.horizontal, -16)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text("Show documents of"))
     }
 
     @ViewBuilder
     private var resultsSection: some View {
         let results = results
         if results.isEmpty {
-            ContentUnavailableView.search(text: search)
+            if search.isEmpty {
+                ContentUnavailableView("No Matching Documents", systemImage: "line.3.horizontal.decrease.circle")
+            } else {
+                ContentUnavailableView.search(text: search)
+            }
         } else {
             SectionHeader(title: Text("\(results.count) documents"))
             ForEach(results) { card($0) }
@@ -239,40 +239,44 @@ struct WalletView: View {
     private var overviewSections: some View {
         if let backupHint {
             HStack(alignment: .top) {
-                    Button { showingSettings = true } label: {
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Back Up Your Wallet").font(.headline).foregroundStyle(.primary)
-                                Text(backupHint).font(.subheadline).foregroundStyle(.secondary)
-                            }
-                        } icon: {
-                            Image(systemName: "externaldrive.badge.exclamationmark").foregroundStyle(.orange)
+                Button { showingSettings = true } label: {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Back Up Your Wallet").font(.headline).foregroundStyle(.primary)
+                            Text(backupHint).font(.subheadline).foregroundStyle(.secondary)
                         }
+                    } icon: {
+                        Image(systemName: "externaldrive.badge.exclamationmark").foregroundStyle(.orange)
                     }
-                    Spacer(minLength: 8)
-                    Button {
-                        bannerDismissedAt = Date.now.timeIntervalSince1970
-                    } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).imageScale(.large)
-                    }
-                    .accessibilityLabel(Text("Dismiss"))
-                    .accessibilityIdentifier("dismissBackupBanner")
+                }
+                Spacer(minLength: 8)
+                Button {
+                    bannerDismissedAt = Date.now.timeIntervalSince1970
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).imageScale(.large)
+                }
+                .accessibilityLabel(Text("Dismiss"))
+                .accessibilityIdentifier("dismissBackupBanner")
             }
             .buttonStyle(.borderless)
             .padding()
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
+        if scoped.isEmpty {
+            ContentUnavailableView {
+                Label("No Documents", systemImage: "person.text.rectangle")
+            } description: {
+                Text("Nothing has been added for this person yet.")
+            } actions: {
+                Button("Add Document") { showingAdd = true }.buttonStyle(.bordered)
+            }
+        }
         if !attention.isEmpty {
             SectionHeader(title: Text("Needs attention"))
             ForEach(attention) { card($0) }
         }
-        if documents.count > 3 {
-            collapsibleSection(id: Self.recentSectionID, title: Text("Recently added"), count: 3) {
-                ForEach(documents.prefix(3)) { card($0) }
-            }
-        }
         ForEach(DocumentCategory.all) { category in
-            let docs = sorted(documents.filter { $0.type.category == category })
+            let docs = sorted(scoped.filter { $0.type.category == category })
             if !docs.isEmpty {
                 collapsibleSection(id: "category.\(category)", title: Text(category.localizedName), count: docs.count) {
                     ForEach(docs) { card($0) }
@@ -283,38 +287,38 @@ struct WalletView: View {
 }
 
 extension WalletView {
-    /// A section whose header taps to show or hide its rows; the state is kept between launches.
+    /// A section whose header taps to show or hide its cards; the state is kept between launches.
     @ViewBuilder
     fileprivate func collapsibleSection<Content: View>(
         id: String, title: Text, count: Int, @ViewBuilder content: () -> Content
     ) -> some View {
         let isCollapsed = collapsed.contains(id)
         Button {
-                withAnimation { toggle(id) }
-            } label: {
-                HStack {
-                    title
-                    if isCollapsed { Text(verbatim: "(\(count))").foregroundStyle(.tertiary) }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .rotationEffect(.degrees(isCollapsed ? 0 : 90))
-                        .imageScale(.small)
-                }
-                .contentShape(Rectangle())
+            withAnimation { toggle(id) }
+        } label: {
+            HStack {
+                title
+                if isCollapsed { Text(verbatim: "(\(count))").foregroundStyle(.tertiary) }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .rotationEffect(.degrees(isCollapsed ? 0 : 90))
+                    .imageScale(.small)
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("section.\(id)")
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityValue(isCollapsed ? Text("Collapsed") : Text("Expanded"))
-            .font(.headline)
-            .foregroundStyle(.secondary)
-            .padding(.top, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("section.\(id)")
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityValue(isCollapsed ? Text("Collapsed") : Text("Expanded"))
+        .font(.headline)
+        .foregroundStyle(.secondary)
+        .padding(.top, 12)
         if !isCollapsed { content() }
     }
 
     fileprivate func card(_ document: WalletDocument) -> some View {
         NavigationLink(value: document) {
-            DocumentCard(document: document)
+            DocumentCard(document: document, showsHolder: holderFilter == nil)
         }
         .buttonStyle(.plain)
     }
@@ -332,23 +336,39 @@ struct SectionHeader: View {
     }
 }
 
-struct Chip: View {
-    let title: String
-    let systemImage: String?
+/// One choice in the holder switch: a person (with their initials) or everyone.
+struct HolderChip: View {
+    let name: String
+    let initials: String?
     let isOn: Bool
     let action: () -> Void
 
+    static func initials(of name: String) -> String {
+        let words = name.split(separator: " ")
+        let letters = words.count > 1 ? [words.first!, words.last!].compactMap(\.first) : Array(name.prefix(2))
+        return String(letters).uppercased()
+    }
+
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                if let systemImage { Image(systemName: systemImage) }
-                Text(title)
+            HStack(spacing: 8) {
+                Group {
+                    if let initials {
+                        Text(verbatim: initials).font(.caption.weight(.bold))
+                    } else {
+                        Image(systemName: "person.2.fill").font(.caption)
+                    }
+                }
+                .frame(width: 28, height: 28)
+                .background(isOn ? AnyShapeStyle(.white.opacity(0.25)) : AnyShapeStyle(.fill.secondary), in: Circle())
+                .accessibilityHidden(true)
+                Text(name).font(.subheadline.weight(.semibold)).lineLimit(1)
             }
-            .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 12)
+            .padding(.leading, 6)
+            .padding(.trailing, 14)
             .padding(.vertical, 6)
             .foregroundStyle(isOn ? Color.white : Color.primary)
-            .background(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.fill.tertiary), in: Capsule())
+            .background(isOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color(.secondarySystemGroupedBackground)), in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isOn ? .isSelected : [])

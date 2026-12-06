@@ -183,8 +183,7 @@ final class WalletFlowUITests: XCTestCase {
     private func chooseLanguage(_ option: String) -> XCUIApplication {
         let app = launch(reset: true)
         onboard(app)
-        app.buttons["moreMenu"].tap()
-        app.buttons["Settings"].tap()
+        app.buttons["settingsButton"].tap()
         let picker = app.buttons["languagePicker"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         picker.tap()
@@ -248,6 +247,34 @@ final class WalletFlowUITests: XCTestCase {
         XCTAssertFalse(app.buttons["type.passport"].exists)
         app.buttons["type.marriage_certificate"].tap()
         XCTAssertTrue(app.staticTexts["Marriage Certificate"].waitForExistence(timeout: 5))
+    }
+
+    /// With several people, the holder switch at the top shows one person's documents; People, Trip Check and
+    /// Settings are buttons on the home screen itself.
+    func testHolderSwitchAndVisibleShortcuts() {
+        let app = XCUIApplication()
+        app.launchEnvironment["DOCWALLET_DATA_SUFFIX"] = "UITests"
+        app.launchArguments += ["-resetTestData", "-seedScreenshotData", "-AppleLanguages", "(en)", "-AppleLocale", "en_GB"]
+        app.launch()
+        let everyone = app.buttons["holder.everyone"]
+        XCTAssertTrue(everyone.waitForExistence(timeout: 15))
+        XCTAssertTrue(everyone.isSelected)
+        let cards = { (text: String) in app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)) }
+        XCTAssertTrue(cards("Driving Licence").firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["Recently added"].exists)
+
+        app.buttons["Leo Carter"].tap()
+        XCTAssertTrue(app.navigationBars["Leo Carter"].waitForExistence(timeout: 5))
+        XCTAssertFalse(cards("Driving Licence").firstMatch.exists, "Emma's licence is hidden")
+        XCTAssertTrue(cards("Birth Certificate").firstMatch.exists)
+        everyone.tap()
+        XCTAssertTrue(cards("Driving Licence").firstMatch.waitForExistence(timeout: 5))
+
+        for shortcut in ["settingsButton", "peopleButton", "tripCheckButton"] {
+            XCTAssertTrue(app.buttons[shortcut].isHittable, shortcut)
+        }
+        app.buttons["tripCheckButton"].tap()
+        XCTAssertTrue(app.navigationBars["Trip Check"].waitForExistence(timeout: 5))
     }
 
     private enum AddType: String { case passport }

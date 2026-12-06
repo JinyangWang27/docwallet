@@ -349,6 +349,10 @@ ZH = {
     "Top right corner": "右上角",
     "Whole Page": "整页",
     "Expires %@": "%@ 到期",
+    "No Documents": "没有证件",
+    "No Matching Documents": "没有符合条件的证件",
+    "Nothing has been added for this person yet.": "还没有为此成员添加证件。",
+    "Show documents of": "显示谁的证件",
     "—": "—",
 }
 
