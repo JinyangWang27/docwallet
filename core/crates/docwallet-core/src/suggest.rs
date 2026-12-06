@@ -875,6 +875,23 @@ const CERTIFICATE_NUMBER_LABELS: &[&str] = &[
     "证书编码",
 ];
 
+/// Captions of the holder's identity number (a Chinese resident ID, an Emirates ID). A certificate's number
+/// never runs into one, nor is it taken from the row below one.
+const ID_NUMBER_LABELS: &[&str] = &[
+    "公民身份号码",
+    "身份证号码",
+    "身份证号",
+    "身份证",
+    "身份号码",
+    "emirates id",
+    "id number",
+    "id no",
+    "identity number",
+    "identity card",
+    "رقم الهوية",
+    "الهوية",
+];
+
 /// Labels of the day a degree was awarded.
 const AWARD_DATE_LABELS: &[&str] = &[
     "date of award",
@@ -890,14 +907,20 @@ const AWARD_DATE_LABELS: &[&str] = &[
 /// the others' `certificate_number`. Never verified. (A degree's award date is read first, in
 /// `suggest_fields`.)
 fn push_certificate_fields(text: &str, push: &mut impl FnMut(&str, String, bool)) {
-    if let Some(number) = find_after_labels(text, CERTIFICATE_NUMBER_LABELS, find_labelled_number) {
+    if let Some(number) = find_after_labels(text, CERTIFICATE_NUMBER_LABELS, find_certificate_number) {
         push("certificate_number", number.clone(), false);
         push("document_number", number, false);
     }
 }
 
-/// Where any known field label starts in a folded row: those of `LABELS`, places, names, boundaries, and
-/// certificate numbers and award dates.
+/// A certificate's number, unless it is the holder's identity number: a valid Chinese resident ID number or
+/// an Emirates ID number is never a certificate's.
+fn find_certificate_number(s: &str) -> Option<String> {
+    find_labelled_number(s).filter(|n| !cn_resident_id_valid(n) && find_emirates_id(n).is_none())
+}
+
+/// Where any known field label starts in a folded row: those of `LABELS`, places, names, boundaries,
+/// identity numbers, and certificate numbers and award dates.
 fn field_label_starts(folded: &str) -> Vec<usize> {
     LABELS
         .iter()
@@ -905,6 +928,7 @@ fn field_label_starts(folded: &str) -> Vec<usize> {
         .chain(NAME_LABELS.iter())
         .flat_map(|(_, labels)| labels.iter())
         .chain(BOUNDARY_LABELS.iter())
+        .chain(ID_NUMBER_LABELS.iter())
         .chain(CERTIFICATE_NUMBER_LABELS.iter())
         .chain(AWARD_DATE_LABELS.iter())
         .flat_map(|l| label_positions(folded, l).collect::<Vec<_>>())
@@ -913,24 +937,35 @@ fn field_label_starts(folded: &str) -> Vec<usize> {
 
 /// The first value `find` reads after one of `labels`: on the label's row up to the next field's label
 /// ("Certificate No.   Passport No. E1234" holds no certificate number), or on the row below when that row
-/// names no field of its own.
+/// names no field of its own and the label is alone on its row. With another field's label on the row
+/// ("Date of issue   Date awarded"), which value below is whose can't be told, so none is taken.
 fn find_after_labels(text: &str, labels: &[&str], find: fn(&str) -> Option<String>) -> Option<String> {
     let lines: Vec<String> = text.lines().map(fold_label_text).collect();
     lines.iter().enumerate().find_map(|(i, line)| {
+        let own: Vec<(usize, usize)> = labels
+            .iter()
+            .flat_map(|l| label_positions(line, l).map(move |p| (p, p + l.len())))
+            .collect();
         let end = labels
             .iter()
             .filter_map(|l| label_positions(line, l).next().map(|p| p + l.len()))
             .max()?;
-        let stop = field_label_starts(line)
+        // Labels of other fields: any known label not inside one of `labels`.
+        let others: Vec<usize> = field_label_starts(line)
             .into_iter()
+            .filter(|&p| !own.iter().any(|&(s, e)| (s..e).contains(&p)))
+            .collect();
+        let stop = others
+            .iter()
+            .copied()
             .filter(|&p| p >= end)
             .min()
             .unwrap_or(line.len());
-        // Another field's label on the row: what is below is that field's value.
-        if stop < line.len() {
-            return find(&line[end..stop]);
+        let value = find(&line[end..stop]);
+        if !others.is_empty() {
+            return value;
         }
-        find(&line[end..]).or_else(|| {
+        value.or_else(|| {
             lines
                 .get(i + 1)
                 .filter(|next| field_label_starts(next).is_empty())
@@ -2269,5 +2304,33 @@ mod tests {
         // A clearance doesn't take the holder's resident ID as its number.
         let cn_clearance = "无犯罪记录证明\n身份证号码 11010519491231002X";
         assert_eq!(got(DocumentType::PoliceClearance, cn_clearance), pairs(&[]));
+        // Nor from below an empty number label, captioned or not, nor beside the label.
+        for text in [
+            "无犯罪记录证明\n证书编号\n身份证号码 11010519491231002X",
+            "无犯罪记录证明\n证书编号\n公民身份号码 11010519491231002X",
+            "无犯罪记录证明\n证书编号\n11010519491231002X",
+            "无犯罪记录证明\n证书编号 11010519491231002X",
+        ] {
+            assert_eq!(got(DocumentType::PoliceClearance, text), pairs(&[]), "{text}");
+        }
+        // Nor a licence its holder's Emirates ID, captioned or not.
+        for text in [
+            "Licence to practise\nRegistration No\nEmirates ID 784-1990-1234567-6",
+            "Licence to practise\nRegistration No\n784-1990-1234567-6",
+            "Licence to practise\nRegistration No.  ID Number 784-1990-1234567-6",
+        ] {
+            assert_eq!(got(DocumentType::ProfessionalLicence, text), pairs(&[]), "{text}");
+        }
+        // A number label beside an ID caption still reads its own value.
+        let beside = "证书编号 ZS2026001234 身份证号码 11010519491231002X";
+        assert_eq!(
+            got(DocumentType::PoliceClearance, beside),
+            pairs(&[("certificate_number", "ZS2026001234")])
+        );
+        // Labels side by side with their values on the row below: which date is whose can't be told.
+        let side_by_side = "MASTER OF SCIENCE\nDate of issue    Date awarded\n01.09.2024    15.07.2012";
+        assert_eq!(got(DocumentType::Degree, side_by_side), pairs(&[]));
+        let numbers = "POLICE CLEARANCE\nPassport No.    Reference No.\nE12345678    PCC/2026/778812";
+        assert_eq!(got(DocumentType::PoliceClearance, numbers), pairs(&[]));
     }
 }

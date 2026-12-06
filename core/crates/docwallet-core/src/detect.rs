@@ -218,15 +218,6 @@ const WHOLE_WORD_TYPES: [DocumentType; 3] = [
     DocumentType::Degree,
 ];
 
-/// Types whose holder's Chinese resident ID number is printed on them, so the number alone doesn't make an
-/// identity card: the printed title decides. Checked in this order.
-const TITLED_WITH_RESIDENT_ID: [DocumentType; 4] = [
-    DocumentType::DrivingLicence,
-    DocumentType::PoliceClearance,
-    DocumentType::ProfessionalLicence,
-    DocumentType::Degree,
-];
-
 /// Words on travel visas that payment cards don't carry. "Visa" alone is also a card network's logo, so a
 /// "visa" beside a card number is a bank card unless one of these is printed too.
 const TRAVEL_VISA_WORDS: &[&str] = &[
@@ -265,16 +256,42 @@ pub fn detect_document_type(ocr_text: &str, today: Date) -> Option<TypeDetection
             .iter()
             .any(|line| words.iter().any(|w| label_positions(line, w).next().is_some()))
     };
-    let mentions_type = |document_type: DocumentType| {
+    // Where `document_type`'s words are first printed, as (row, byte in the row).
+    let first_mention = |document_type: DocumentType| -> Option<(usize, usize)> {
         let words = keywords(document_type);
-        if WHOLE_WORD_TYPES.contains(&document_type) {
-            folded
+        let whole_word = WHOLE_WORD_TYPES.contains(&document_type);
+        folded.iter().enumerate().find_map(|(i, line)| {
+            words
                 .iter()
-                .any(|line| words.iter().any(|w| word_positions(line, w).next().is_some()))
-        } else {
-            mentions(words)
-        }
+                .filter_map(|w| {
+                    if whole_word {
+                        word_positions(line, w).next()
+                    } else {
+                        label_positions(line, w).next()
+                    }
+                })
+                .min()
+                .map(|p| (i, p))
+        })
     };
+    let mentions_type = |document_type: DocumentType| first_mention(document_type).is_some();
+    // The other titles, in `KEYWORDS` order: the first type named.
+    let other_type = KEYWORDS
+        .iter()
+        .map(|(t, _)| *t)
+        .filter(|t| !WHOLE_WORD_TYPES.contains(t))
+        .find(|t| mentions_type(*t));
+    // A certificate or licence named no later than the other title: a document's title heads it, so a
+    // clearance names the passport or visa it is for below its own title, while a visa or passport that
+    // mentions a clearance, a degree or a licence ("A police clearance is required") prints its own title
+    // first.
+    let certificate = WHOLE_WORD_TYPES
+        .into_iter()
+        .find(|t| mentions_type(*t))
+        .filter(|t| match other_type.and_then(first_mention) {
+            Some(other) => first_mention(*t).is_some_and(|own| own <= other),
+            None => true,
+        });
     // A title alone: the number's check digits back the number, not the type.
     let titled = |document_type| {
         Some(TypeDetection {
@@ -285,32 +302,34 @@ pub fn detect_document_type(ocr_text: &str, today: Date) -> Option<TypeDetection
     if find_cn_resident_id(ocr_text, today).is_some() {
         // A Chinese driving licence's number is the holder's resident ID number, so the printed title decides.
         // Clearance certificates, licences to practise and degree certificates print it too.
-        return match TITLED_WITH_RESIDENT_ID.into_iter().find(|t| mentions_type(*t)) {
-            Some(DocumentType::DrivingLicence) => confident(DocumentType::DrivingLicence),
+        if mentions_type(DocumentType::DrivingLicence) {
+            return confident(DocumentType::DrivingLicence);
+        }
+        return match certificate {
             Some(other) => titled(other),
             None => confident(DocumentType::NationalId),
         };
     }
     if let Some((_, true)) = find_emirates_id(ocr_text) {
         // A UAE good conduct certificate or licence to practise names the holder's Emirates ID.
-        return match WHOLE_WORD_TYPES.into_iter().find(|t| mentions_type(*t)) {
+        return match certificate {
             Some(other) => titled(other),
             None => confident(DocumentType::NationalId),
         };
     }
     // Printed words come before a card number: insurance cards and licences carry long numbers too, and an
     // insurance number can pass Luhn by chance.
-    if let Some((document_type, _)) = KEYWORDS.iter().find(|(t, _)| mentions_type(*t)) {
-        if *document_type == DocumentType::Visa
+    if let Some(document_type) = certificate {
+        return titled(document_type);
+    }
+    if let Some(document_type) = other_type {
+        if document_type == DocumentType::Visa
             && !mentions(TRAVEL_VISA_WORDS)
             && find_card_number(ocr_text).is_some()
         {
             return confident(DocumentType::BankCard);
         }
-        return Some(TypeDetection {
-            document_type: *document_type,
-            confident: false,
-        });
+        return titled(document_type);
     }
     if find_card_number(ocr_text).is_some() {
         return confident(DocumentType::BankCard);
@@ -562,6 +581,50 @@ mod tests {
         assert_eq!(
             detect(licence).map(|d| d.0),
             Some(DocumentType::ProfessionalLicence)
+        );
+    }
+
+    #[test]
+    fn documents_mentioning_a_certificate_keep_their_title() {
+        // A visa, passport or residence document that mentions a clearance, a degree or a licence below its
+        // own title is still that document.
+        let cases = [
+            (
+                "VISA\nType C\nRemarks: A police clearance is required",
+                DocumentType::Visa,
+            ),
+            (
+                "SCHENGEN VISA\nPurpose: Master of Science studies",
+                DocumentType::Visa,
+            ),
+            (
+                "UNITED KINGDOM PASSPORT\nProfession: Doctor of Medicine",
+                DocumentType::Passport,
+            ),
+            (
+                "RESIDENCE PERMIT\nRemarks: Bachelor of Engineering",
+                DocumentType::ResidencePermit,
+            ),
+            (
+                "RESIDENCE PERMIT\nEmployment subject to a professional licence",
+                DocumentType::ResidencePermit,
+            ),
+            (
+                "PASSPORT\nHolder of a licence to practise medicine",
+                DocumentType::Passport,
+            ),
+        ];
+        for (text, expected) in cases {
+            assert_eq!(detect(text), Some((expected, false)), "{text}");
+        }
+        // A Chinese identity card or an Emirates ID that mentions a degree stays an identity card.
+        assert_eq!(
+            detect("居民身份证\n公民身份号码 11010519491231002X\n学历 硕士"),
+            Some((DocumentType::NationalId, true))
+        );
+        assert_eq!(
+            detect("Resident Identity Card\nEmirates ID 784-1990-1234567-6\nOccupation: Doctor of Medicine"),
+            Some((DocumentType::NationalId, true))
         );
     }
 
