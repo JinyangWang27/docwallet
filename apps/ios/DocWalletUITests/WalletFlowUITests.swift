@@ -345,6 +345,32 @@ final class WalletFlowUITests: XCTestCase {
         XCTAssertFalse(app.buttons["dismissProtectionTip"].exists)
     }
 
+    /// A typed day outside the days the wheel allows (a birth date in the future) can't be saved.
+    func testTypedDateOutsideTheAllowedDaysIsRefused() {
+        let app = launch(reset: true)
+        onboard(app)
+        addManually(.passport, in: app)
+        let more = app.buttons["moreDetails"]
+        scrollTo(more, in: app)
+        more.tap()
+        let birth = app.buttons["Date of birth"].firstMatch  // rows under More take its identifier
+        scrollTo(birth, in: app)
+        birth.tap()
+        let typed = app.textFields["typedDate"]
+        XCTAssertTrue(typed.waitForExistence(timeout: 5))
+        typed.tap()
+        typed.typeText("31.12.2099")
+        let done = app.buttons["dateDone"]
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH \"Can't be after\"")).firstMatch
+            .waitForExistence(timeout: 5))
+        XCTAssertFalse(done.isEnabled)
+        typed.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 10) + "31.12.1990")
+        XCTAssertTrue(done.waitForEnabled(timeout: 5))
+        done.tap()
+        XCTAssertTrue(birth.waitForExistence(timeout: 5))
+        XCTAssertTrue((birth.value as? String)?.contains("1990") ?? false, String(describing: birth.value))
+    }
+
     /// Editor: dates open on a sensible day and typed dates are normalised by the core; Cancel only asks when
     /// something changed; protection is changed from its own sheet, not a lock on every row.
     func testEditorDatesCancelAndProtection() {

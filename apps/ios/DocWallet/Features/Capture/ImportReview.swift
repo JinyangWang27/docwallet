@@ -79,35 +79,56 @@ final class ImportReviewModel: Identifiable {
     private(set) var pages: [ReviewPage] = []
     var selectedID: UUID?
     private(set) var preparing = false
+    /// PDF pages are still being rendered (see `load`).
+    private(set) var loading: Bool
     /// Set by Cancel, so a Continue still preparing pages doesn't hand back the imports afterwards.
     private(set) var isCancelled = false
 
     func cancel() { isCancelled = true }
 
+    /// Photos are shown at once; PDF pages appear once `load` has rendered them.
     init(sources: [ImportSource]) {
         self.sources = sources
+        loading = sources.contains { if case .pdf = $0 { true } else { false } }
         for (i, source) in sources.enumerated() {
-            switch source {
-            case .image(let image):
+            if case .image(let image) = source {
                 pages.append(ReviewPage(source: i, isPDFPage: false, original: image, reads: true))
-            case .pdf(let data, _):
-                // Pages read by default at full size; the rest as previews until they are opened or read.
-                let full = ImageProcessing.pdfPageImages(
-                    data, pages: 0..<Self.defaultReadPDFPages, dimension: Self.pdfPageDimension)
-                let previews = ImageProcessing.pdfPageImages(
-                    data, pages: full.count..<Self.maxPDFPages, dimension: Self.pdfPreviewDimension)
-                for image in full {
-                    pages.append(ReviewPage(source: i, isPDFPage: true, original: image, reads: true))
-                }
-                for (n, image) in previews.enumerated() {
-                    pages.append(
-                        ReviewPage(
-                            source: i, isPDFPage: true, original: image, reads: false,
-                            pendingPDFPage: (data, full.count + n)))
-                }
             }
         }
         selectedID = pages.first?.id
+    }
+
+    /// Renders PDF pages off the main actor: those read by default at full size, the rest as previews until
+    /// they are opened or read. Pages keep the order of their sources.
+    func load() async {
+        guard loading else { return }
+        defer { loading = false }
+        let pdfs = sources.enumerated().compactMap { i, source -> (Int, Data)? in
+            if case .pdf(let data, _) = source { (i, data) } else { nil }
+        }
+        let (readFirst, maxPages) = (Self.defaultReadPDFPages, Self.maxPDFPages)
+        let (fullSize, previewSize) = (Self.pdfPageDimension, Self.pdfPreviewDimension)
+        let rendered = await Task.detached(priority: .userInitiated) {
+            pdfs.map { i, data in
+                let full = ImageProcessing.pdfPageImages(data, pages: 0..<readFirst, dimension: fullSize)
+                let previews = ImageProcessing.pdfPageImages(
+                    data, pages: full.count..<maxPages, dimension: previewSize)
+                return (i, data, full, previews)
+            }
+        }.value
+        guard !isCancelled else { return }
+        var bySource: [Int: [ReviewPage]] = [:]
+        for (i, data, full, previews) in rendered {
+            bySource[i] =
+                full.map { ReviewPage(source: i, isPDFPage: true, original: $0, reads: true) }
+                + previews.enumerated().map { n, image in
+                    ReviewPage(
+                        source: i, isPDFPage: true, original: image, reads: false,
+                        pendingPDFPage: (data, full.count + n))
+                }
+        }
+        pages = sources.indices.flatMap { i in bySource[i] ?? pages.filter { $0.source == i } }
+        if selectedID == nil { selectedID = pages.first?.id }
     }
 
     var selected: ReviewPage? { pages.first { $0.id == selectedID } ?? pages.first }
@@ -116,6 +137,7 @@ final class ImportReviewModel: Identifiable {
     /// Straightens every page that will be read: photos get their edges found and cut; every page is turned to
     /// the orientation that reads best. PDF pages keep their whole area (they are usually already flat).
     func prepare(today: IsoDate) async {
+        await load()
         preparing = true
         defer { preparing = false }
         for page in pages where !page.prepared && page.reads {
@@ -182,6 +204,9 @@ struct ImportReviewView: View {
                         }
                     }
                 controls(for: page)
+            } else if model.loading {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             if model.pages.count > 1 { pageStrip }
         }
@@ -197,7 +222,7 @@ struct ImportReviewView: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Continue") { finish() }
-                    .disabled(model.preparing || finishing)
+                    .disabled(model.loading || model.preparing || finishing)
                     .accessibilityIdentifier("reviewContinue")
             }
         }

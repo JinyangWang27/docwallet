@@ -616,6 +616,19 @@ private struct DatePickerSheet: View {
         return ISODay.date(from: normalized) == nil ? nil : normalized
     }
 
+    /// Why a typed day is outside the days the wheel allows, or `nil`. Typing the current value again is fine
+    /// even when it lies outside them (a scan, an old entry).
+    private var typedRangeIssue: Text? {
+        guard let typedDate, typedDate != value, let day = ISODay.date(from: typedDate) else { return nil }
+        if let latest = hint.latest, let last = ISODay.date(from: latest), day > last {
+            return Text("Can't be after \(ISODay.display(latest))")
+        }
+        if let earliest = hint.earliest, let first = ISODay.date(from: earliest), day < first {
+            return Text("Can't be before \(ISODay.display(earliest))")
+        }
+        return nil
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -636,6 +649,8 @@ private struct DatePickerSheet: View {
                 } footer: {
                     if !typed.isEmpty && typedDate == nil {
                         Text("Not a valid date").foregroundStyle(.orange)
+                    } else if let typedRangeIssue {
+                        typedRangeIssue.foregroundStyle(.orange)
                     }
                 }
             }
@@ -650,7 +665,7 @@ private struct DatePickerSheet: View {
                             dismiss()
                         }
                     }
-                    .disabled(!typed.isEmpty && typedDate == nil)
+                    .disabled(!typed.isEmpty && (typedDate == nil || typedRangeIssue != nil))
                     .accessibilityIdentifier("dateDone")
                 }
             }
@@ -661,7 +676,7 @@ private struct DatePickerSheet: View {
     }
 
     private func useTyped() {
-        guard let typedDate else { return }
+        guard let typedDate, typedRangeIssue == nil else { return }
         value = typedDate
         dismiss()
     }

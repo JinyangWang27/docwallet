@@ -724,6 +724,26 @@
         }
       }
     },
+    "Can't be after %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不能晚于%@"
+          }
+        }
+      }
+    },
+    "Can't be before %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不能早于%@"
+          }
+        }
+      }
+    },
     "Cancel": {
       "localizations": {
         "zh-Hans": {

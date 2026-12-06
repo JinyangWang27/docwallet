@@ -84,6 +84,7 @@ enum OCRService {
                     let chinese = recognize(image, languages: ["zh-Hans", "en-US"])
                     return [latin, chinese].filter { !$0.isEmpty }.joined(separator: "\n")
                 }
+                .filter { !$0.isEmpty }  // a blank page adds no text, not even a page break
                 .joined(separator: pageBreak)
             }
         }.value

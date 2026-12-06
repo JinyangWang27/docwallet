@@ -320,6 +320,8 @@ ZH = {
     "Change": "更改",
     "Change document type": "更改证件类型",
     "Change to %@?": "要更改为%@吗？",
+    "Can't be after %@": "不能晚于%@",
+    "Can't be before %@": "不能早于%@",
     "Change Type": "更改类型",
     "These details will be removed: %@": "以下信息将被移除：%@",
     "Choose Type": "选择类型",

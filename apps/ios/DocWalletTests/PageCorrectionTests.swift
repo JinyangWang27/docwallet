@@ -104,31 +104,36 @@ final class PageCorrectionTests: XCTestCase {
             }
         }
         let sideways = PageCorrection.rotated(passportPage(), quarterTurns: 3)
-        let model = ImportReviewModel(sources: [.image(sideways), .pdf(pdf, pageCount: 6)])
+        let model = ImportReviewModel(sources: [.pdf(pdf, pageCount: 6), .image(sideways)])
+        XCTAssertEqual(model.pages.count, 1, "photos show at once; PDF pages are rendered in the background")
+        XCTAssertTrue(model.loading)
+        await model.load()
+        XCTAssertFalse(model.loading)
         XCTAssertEqual(model.pages.count, 7)
+        XCTAssertEqual(model.pages.map(\.source), [0, 0, 0, 0, 0, 0, 1], "pages keep the order of their sources")
         XCTAssertEqual(model.readCount, 1 + ImportReviewModel.defaultReadPDFPages, "every PDF page is offered; the first few read")
-        XCTAssertEqual(model.pages[1].original.height, 1800, "pages read by default are rendered in full")
-        XCTAssertEqual(model.pages[6].original.height, 240, "the others start as previews")
+        XCTAssertEqual(model.pages[0].original.height, 1800, "pages read by default are rendered in full")
+        XCTAssertEqual(model.pages[5].original.height, 240, "the others start as previews")
 
         await model.prepare(today: "2026-01-01")
-        let photo = model.pages[0]
+        let photo = model.pages[6]
         XCTAssertEqual(photo.shown.width, passportPage().width, "turned upright")
-        model.pages[2].reads = false
-        model.pages[6].reads = true
+        model.pages[1].reads = false
+        model.pages[5].reads = true
 
         let result = model.result()
         XCTAssertEqual(result.count, 2)
-        XCTAssertEqual(result[0].kind, .image)
-        let stored = try XCTUnwrap(UIImage(data: result[0].data)?.cgImage)
+        XCTAssertEqual(result[0].kind, .pdf)
+        XCTAssertEqual(result[0].data, pdf, "PDFs are stored unchanged")
+        XCTAssertEqual(result[0].pageCount, 6)
+        XCTAssertEqual(result[0].ocrImages.count, ImportReviewModel.defaultReadPDFPages)
+        XCTAssertEqual(result[0].ocrImages.last?.height, 1800, "a page switched on is read at full size")
+        XCTAssertEqual(result[1].kind, .image)
+        let stored = try XCTUnwrap(UIImage(data: result[1].data)?.cgImage)
         XCTAssertGreaterThan(stored.width, stored.height, "the stored image is the corrected one")
-        XCTAssertEqual(result[1].kind, .pdf)
-        XCTAssertEqual(result[1].data, pdf, "PDFs are stored unchanged")
-        XCTAssertEqual(result[1].pageCount, 6)
-        XCTAssertEqual(result[1].ocrImages.count, ImportReviewModel.defaultReadPDFPages)
-        XCTAssertEqual(result[1].ocrImages.last?.height, 1800, "a page switched on is read at full size")
 
         // The corrected page is what the scan step reads.
-        let text = await OCRService.recognizeText(in: [result[0].attachment], today: "2026-01-01")
+        let text = await OCRService.recognizeText(in: [result[1].attachment], today: "2026-01-01")
         XCTAssertEqual(parseMrz(text: text[0], today: "2026-01-01")?.valid, true, text[0])
     }
 }
