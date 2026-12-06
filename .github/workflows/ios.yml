@@ -19,9 +19,16 @@ jobs:
         working-directory: apps/ios
     steps:
       - uses: actions/checkout@v4
+      - name: Select the newest Xcode
+        # The app is developed with Xcode 27; older default Xcodes on the runner fail to type-check it.
+        run: |
+          ls -d /Applications/Xcode*.app
+          XCODE=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE/Contents/Developer"
       - name: Show toolchain
         run: |
           xcodebuild -version
+          xcrun simctl list runtimes
           rustup --version
       - uses: Swatinem/rust-cache@v2
         with:
