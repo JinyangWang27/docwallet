@@ -369,6 +369,8 @@ ZH = {
     "Protected Details…": "受保护的信息…",
     "Protected details are encrypted on this device and hidden until DocWallet is unlocked. The defaults suit most people.": "受保护的信息在本设备上加密保存，在卡包解锁前不会显示。默认设置适合大多数人。",
     "Sensitive details such as document numbers are protected automatically: encrypted, and hidden until DocWallet is unlocked.": "证件号码等敏感信息会自动受到保护：加密保存，并在卡包解锁前隐藏。",
+    "Choose a Document": "选择一个证件",
+    "Its details appear here.": "证件信息会显示在这里。",
     "—": "—",
 }
 

@@ -57,6 +57,12 @@ struct WalletView: View {
     @State private var activeSince = Date.now
     /// Comma-separated ids of collapsed home sections.
     @AppStorage(AppSettings.collapsedSectionsKey) private var collapsedRaw = ""
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// The document shown beside the list in the wide (iPad) layout.
+    @State private var selectedID: UUID?
+
+    private var isWide: Bool { sizeClass == .regular }
+    private var selected: WalletDocument? { documents.first { $0.id == selectedID } }
 
     private var collapsed: Set<String> { Set(collapsedRaw.split(separator: ",").map(String.init)) }
 
@@ -116,41 +122,70 @@ struct WalletView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                // Not lazy: one document can be in two sections (Needs attention and its category).
-                VStack(alignment: .leading, spacing: 12) {
-                    if documents.isEmpty {
-                        emptyState
-                    } else {
-                        if holders.count > 1 { holderSwitch }
-                        if isFiltering {
-                            resultsSection
+        Group {
+            if isWide {
+                // iPad and wide windows: the cards beside the chosen document.
+                NavigationSplitView {
+                    home
+                        .navigationSplitViewColumnWidth(min: 320, ideal: 400, max: 520)
+                } detail: {
+                    NavigationStack {
+                        if let selected {
+                            DocumentDetailView(document: selected)
+                                .id(selected.id)
                         } else {
-                            overviewSections
+                            ContentUnavailableView(
+                                "Choose a Document", systemImage: "wallet.pass",
+                                description: Text("Its details appear here."))
                         }
                     }
                 }
-                .padding(.horizontal)
-                .padding(.bottom, 24)
-                .frame(maxWidth: 700)
-                .frame(maxWidth: .infinity)
+                .navigationSplitViewStyle(.balanced)
+            } else {
+                NavigationStack {
+                    home.navigationDestination(for: WalletDocument.self) { DocumentDetailView(document: $0) }
+                }
             }
-            .background(Color(.systemGroupedBackground))
-            .navigationTitle(navigationTitle)
-            .onChange(of: holders.map(\.id)) { _, ids in
-                // A deleted holder must not keep filtering (and hiding) everything.
-                if let filter = holderFilter, !ids.contains(filter) || ids.count < 2 { holderFilter = nil }
-            }
-            .onChange(of: scenePhase) { _, phase in if phase == .active { activeSince = .now } }
-            .searchable(text: $search, prompt: "Search documents")
-            .navigationDestination(for: WalletDocument.self) { DocumentDetailView(document: $0) }
-            .toolbar { toolbar }
-            .sheet(isPresented: $showingAdd) { AddDocumentView(preferredHolderID: holderFilter) }
-            .sheet(isPresented: $showingHolders) { HoldersView() }
-            .sheet(isPresented: $showingSettings) { SettingsView() }
-            .sheet(isPresented: $showingTripCheck) { TripCheckView() }
         }
+        .onChange(of: documents.map(\.id)) { _, ids in
+            // A deleted document can't stay open beside the list.
+            if let id = selectedID, !ids.contains(id) { selectedID = nil }
+        }
+        .sheet(isPresented: $showingAdd) { AddDocumentView(preferredHolderID: holderFilter) }
+        .sheet(isPresented: $showingHolders) { HoldersView() }
+        .sheet(isPresented: $showingSettings) { SettingsView() }
+        .sheet(isPresented: $showingTripCheck) { TripCheckView() }
+    }
+
+    private var home: some View {
+        ScrollView {
+            // Not lazy: one document can be in two sections (Needs attention and its category).
+            VStack(alignment: .leading, spacing: 12) {
+                if documents.isEmpty {
+                    emptyState
+                } else {
+                    if holders.count > 1 { holderSwitch }
+                    if isFiltering {
+                        resultsSection
+                    } else {
+                        overviewSections
+                    }
+                }
+            }
+            .padding(.horizontal)
+            .padding(.bottom, 24)
+            .frame(maxWidth: 700)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle(navigationTitle)
+        .onChange(of: holders.map(\.id)) { _, ids in
+            // A deleted holder must not keep filtering (and hiding) everything.
+            if let filter = holderFilter, !ids.contains(filter) || ids.count < 2 { holderFilter = nil }
+        }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { activeSince = .now } }
+        .searchable(text: $search, prompt: "Search documents")
+        .toolbar { toolbar }
     }
 
     private var navigationTitle: Text {
@@ -316,11 +351,23 @@ extension WalletView {
         if !isCollapsed { content() }
     }
 
+    @ViewBuilder
     fileprivate func card(_ document: WalletDocument) -> some View {
-        NavigationLink(value: document) {
-            DocumentCard(document: document, showsHolder: holderFilter == nil)
+        let card = DocumentCard(document: document, showsHolder: holderFilter == nil)
+        if isWide {
+            let isSelected = selectedID == document.id
+            Button { selectedID = document.id } label: {
+                card.overlay {
+                    RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        .strokeBorder(Color.primary, lineWidth: isSelected ? 3 : 0)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+        } else {
+            NavigationLink(value: document) { card }
+                .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
     }
 }
 

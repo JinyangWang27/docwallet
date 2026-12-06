@@ -365,6 +365,23 @@ final class WalletFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["addDocument"].firstMatch.waitForExistence(timeout: 5))
     }
 
+    /// iPad: the list and the chosen document side by side. Runs on iPad destinations only.
+    func testWideLayoutShowsDetailBesideList() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { throw XCTSkip("iPad layout") }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = XCUIApplication()
+        app.launchEnvironment["DOCWALLET_DATA_SUFFIX"] = "UITests"
+        app.launchArguments += ["-resetTestData", "-seedScreenshotData", "-AppleLanguages", "(en)", "-AppleLocale", "en_GB"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Choose a Document"].waitForExistence(timeout: 15))
+        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Driving Licence'")).firstMatch
+        card.tap()
+        XCTAssertTrue(app.buttons["fieldRow.surname"].waitForExistence(timeout: 5), "detail beside the list")
+        XCTAssertTrue(card.isHittable, "the list stays in view")
+        XCTAssertTrue(card.isSelected)
+        snapshot(app, "ipad-split")
+    }
+
     private enum AddType: String { case passport }
 
     private func addManually(_ type: AddType, in app: XCUIApplication) {
