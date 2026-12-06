@@ -11,7 +11,8 @@ Platform-independent document semantics for [DocWallet](../README.md):
 ## What the core does
 
 - **Document types and templates**: passport, national ID, residence permit, visa, driving licence,
-  bank card, insurance card, birth/marriage certificate, other. Each field has a kind and a sensitivity
+  bank card, insurance card, birth/marriage certificate, degree/diploma, police clearance certificate,
+  professional licence, other. Each field has a kind and a sensitivity
   (`Public`, `Sensitive`, `HighlySensitive`). Non-public fields are protected by default, and highly
   sensitive ones must always be protected.
 - **Normalization and validation**: dates, `MM/YY`, country codes, document numbers, card numbers (Luhn),

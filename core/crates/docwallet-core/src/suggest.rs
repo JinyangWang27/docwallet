@@ -60,6 +60,12 @@ pub fn suggest_fields(document_type: DocumentType, ocr_text: &str, today: Date) 
         }
         push("given_names", given, false);
     }
+    // A degree's award date wins over a reissued certificate's "Date of issue".
+    if document_type == DocumentType::Degree {
+        if let Some(date) = find_after_labels(ocr_text, AWARD_DATE_LABELS, find_date) {
+            push("issue_date", date, false);
+        }
+    }
     if let Some((issue, expiry)) = find_validity_period(ocr_text) {
         push("issue_date", issue.to_string(), false);
         if let Some(expiry) = expiry {
@@ -874,21 +880,35 @@ const AWARD_DATE_LABELS: &[&str] = &[
     "date of conferment",
 ];
 
-/// The number and award date of a degree, clearance certificate or licence to practise, after their labels
-/// (on the label's row or the row below). The number goes to whichever number field the template has:
-/// a licence's `document_number`, the others' `certificate_number`. Never verified.
+/// The number of a degree, clearance certificate or licence to practise, after its label (on the label's row
+/// or the row below). It goes to whichever number field the template has: a licence's `document_number`,
+/// the others' `certificate_number`. Never verified. (A degree's award date is read first, in
+/// `suggest_fields`.)
 fn push_certificate_fields(text: &str, push: &mut impl FnMut(&str, String, bool)) {
     if let Some(number) = find_after_labels(text, CERTIFICATE_NUMBER_LABELS, find_labelled_number) {
         push("certificate_number", number.clone(), false);
         push("document_number", number, false);
     }
-    if let Some(date) = find_after_labels(text, AWARD_DATE_LABELS, find_date) {
-        push("issue_date", date, false);
-    }
 }
 
-/// The first value `find` reads after one of `labels`: on the label's row, or on the row below when that
-/// row names no field of its own.
+/// Where any known field label starts in a folded row: those of `LABELS`, places, names, boundaries, and
+/// certificate numbers and award dates.
+fn field_label_starts(folded: &str) -> Vec<usize> {
+    LABELS
+        .iter()
+        .chain(PLACE_LABELS.iter())
+        .chain(NAME_LABELS.iter())
+        .flat_map(|(_, labels)| labels.iter())
+        .chain(BOUNDARY_LABELS.iter())
+        .chain(CERTIFICATE_NUMBER_LABELS.iter())
+        .chain(AWARD_DATE_LABELS.iter())
+        .flat_map(|l| label_positions(folded, l).collect::<Vec<_>>())
+        .collect()
+}
+
+/// The first value `find` reads after one of `labels`: on the label's row up to the next field's label
+/// ("Certificate No.   Passport No. E1234" holds no certificate number), or on the row below when that row
+/// names no field of its own.
 fn find_after_labels(text: &str, labels: &[&str], find: fn(&str) -> Option<String>) -> Option<String> {
     let lines: Vec<String> = text.lines().map(fold_label_text).collect();
     lines.iter().enumerate().find_map(|(i, line)| {
@@ -896,6 +916,15 @@ fn find_after_labels(text: &str, labels: &[&str], find: fn(&str) -> Option<Strin
             .iter()
             .filter_map(|l| label_positions(line, l).next().map(|p| p + l.len()))
             .max()?;
+        let stop = field_label_starts(line)
+            .into_iter()
+            .filter(|&p| p >= end)
+            .min()
+            .unwrap_or(line.len());
+        // Another field's label on the row: what is below is that field's value.
+        if stop < line.len() {
+            return find(&line[end..stop]);
+        }
         find(&line[end..]).or_else(|| {
             lines
                 .get(i + 1)
@@ -2219,6 +2248,15 @@ mod tests {
         assert_eq!(
             got(DocumentType::ProfessionalLicence, licence),
             pairs(&[("document_number", "7712345"), ("expiry_date", "2027-12-31")])
+        );
+        // A number after another field's label on the row isn't the certificate's.
+        let joined = "Certificate No.   Passport No. E12345678";
+        assert_eq!(got(DocumentType::PoliceClearance, joined), pairs(&[]));
+        // A reissued degree certificate: the award date, not the reissue date, is the date awarded.
+        let reissued = "MASTER OF SCIENCE\nDate of issue 01.09.2024\nDate of award 15.07.2012";
+        assert_eq!(
+            got(DocumentType::Degree, reissued),
+            pairs(&[("issue_date", "2012-07-15")])
         );
         // A clearance doesn't take the holder's resident ID as its number.
         let cn_clearance = "无犯罪记录证明\n身份证号码 11010519491231002X";

@@ -407,7 +407,12 @@ pub fn template(document_type: DocumentType) -> DocumentTemplate {
             vec![
                 f("profession", "Profession / licence", K::Text, PUB),
                 authority(),
-                f("document_number", "Registration / licence number", K::DocumentNumber, PUB),
+                f(
+                    "document_number",
+                    "Registration / licence number",
+                    K::DocumentNumber,
+                    PUB,
+                ),
                 f("issuing_country", "Country", K::Country, PUB),
                 issue(),
                 expiry(),
