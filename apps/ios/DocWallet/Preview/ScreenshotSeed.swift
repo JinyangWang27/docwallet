@@ -19,9 +19,11 @@
 
             func add(
                 _ type: DocumentType, _ holder: Holder, title: String? = nil, scan: Bool = false,
-                _ values: [String: String]
+                reminder: Bool = false, _ values: [String: String]
             ) throws {
-                let draft = DocumentDraft(type: type, holderID: holder.id, defaultReminderDays: nil)
+                let draft = DocumentDraft(
+                    type: type, holderID: holder.id,
+                    defaultReminderDays: reminder ? AppSettings.suggestedReminderDays(for: type) : nil)
                 if let title { draft.title = title }
                 draft.fill(values)
                 if scan, let page = ImportLoader.samplePage(), let jpeg = ImageProcessing.jpeg(page) {
@@ -72,12 +74,12 @@
                     "institution": zh ? "示例大学" : "University of Example", "issuing_country": country,
                     "issue_date": "2010-06-30", "certificate_number": "UOE-2010-04512",
                 ])
-                try add(.policeClearance, emma, [
+                try add(.policeClearance, emma, reminder: true, [
                     "issuing_authority": zh ? "示例市公安局" : "Example Police Records Office", "issuing_country": country,
                     "certificate_number": "PCC-2026-778812", "issue_date": day(-80), "expiry_date": day(10),
                     "purpose": zh ? "签证申请" : "Visa application",
                 ])
-                try add(.professionalLicence, emma, [
+                try add(.professionalLicence, emma, reminder: true, [
                     "profession": zh ? "执业医师" : "Medical Practitioner",
                     "issuing_authority": zh ? "示例市卫生健康委员会" : "Example Medical Council",
                     "document_number": "MC-7712345", "issuing_country": country, "issue_date": "2021-01-01",

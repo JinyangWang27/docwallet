@@ -138,6 +138,65 @@ final class ScreenshotUITests: XCTestCase {
         }
     }
 
+    /// The degree, police clearance and professional licence types: the wallet with their cards, each card's
+    /// detail, and the type list where they sit.
+    func testCaptureNewTypes() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let dir = env["SCREENSHOT_DIR"] else { throw XCTSkip("set TEST_RUNNER_SCREENSHOT_DIR to capture") }
+        let zh = (env["SCREENSHOT_LANG"] ?? "en-GB").hasPrefix("zh")
+        let app = launch(env["SCREENSHOT_LANG"] ?? "en-GB", extra: ["-seedNewTypes"])
+        let addButton = app.buttons["addDocument"].firstMatch
+        XCTAssertTrue(addButton.waitForExistence(timeout: 15))
+        sleep(1)
+        save("wallet-1", dir)
+        for page in 2...4 {
+            app.swipeUp()
+            sleep(1)
+            save("wallet-\(page)", dir)
+        }
+        let cards = [
+            ("degree", zh ? "学历学位证书" : "Degree"),
+            ("clearance", zh ? "无犯罪记录证明" : "Police Clearance"),
+            ("licence", zh ? "执业证书" : "Professional Licence"),
+        ]
+        for (name, label) in cards {
+            let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
+            for _ in 0..<6 where !(card.exists && card.isHittable) { app.swipeUp() }
+            for _ in 0..<6 where !(card.exists && card.isHittable) { app.swipeDown() }
+            XCTAssertTrue(card.isHittable, name)
+            card.tap()
+            let tip = app.buttons["dismissProtectionTip"]
+            if tip.waitForExistence(timeout: 2) { tip.tap() }
+            sleep(1)
+            save("\(name)-detail", dir)
+            app.swipeUp()
+            sleep(1)
+            save("\(name)-detail-2", dir)
+            app.navigationBars.buttons.firstMatch.tap()
+            sleep(1)
+        }
+        for _ in 0..<6 { app.swipeDown() }
+        addButton.tap()
+        XCTAssertTrue(app.buttons["add.manual"].waitForExistence(timeout: 5))
+        app.buttons["add.manual"].tap()
+        XCTAssertTrue(app.buttons["type.passport"].waitForExistence(timeout: 5))
+        sleep(1)
+        save("types-1", dir)
+        app.swipeUp()
+        sleep(1)
+        save("types-2", dir)
+        app.swipeUp()
+        sleep(1)
+        save("types-3", dir)
+        app.buttons["type.professional_licence"].tap()
+        XCTAssertTrue(app.textFields["field.profession"].waitForExistence(timeout: 5))
+        sleep(1)
+        save("licence-editor", dir)
+        app.swipeUp()
+        sleep(1)
+        save("licence-editor-2", dir)
+    }
+
     private func save(_ name: String, _ dir: String) {
         let png = XCUIScreen.main.screenshot().pngRepresentation
         let url = URL(fileURLWithPath: dir).appendingPathComponent("\(name).png")

@@ -429,6 +429,7 @@ final class WalletFlowUITests: XCTestCase {
         // Public by default: shown even with protected values hidden.
         XCTAssertTrue(showing("UOE-2019-04512", in: app).exists)
         XCTAssertFalse(app.staticTexts["Reminder"].exists, "no expiry, so no reminder row")
+        XCTAssertTrue(app.staticTexts["Date awarded"].exists, "the validity row names the award date")
         snapshot(app, "degree-detail")
     }
 

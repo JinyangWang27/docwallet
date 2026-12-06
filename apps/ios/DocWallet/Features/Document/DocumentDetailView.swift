@@ -153,8 +153,11 @@ struct DocumentDetailView: View {
 
     private var validity: some View {
         Section("Validity") {
-            if template.issueDateKey != nil {
-                LabeledContent("Issued", value: document.issueDate.map(ISODay.display) ?? "—")
+            // The field's own label, as in the PDF export: a degree's "Date awarded", a visa's "Valid from".
+            if let key = template.issueDateKey {
+                LabeledContent(
+                    template.fields.first { $0.key == key }?.localizedLabel ?? String(localized: "Issued"),
+                    value: document.issueDate.map(ISODay.display) ?? "—")
             }
             if let key = template.expiryDateKey {
                 LabeledContent(template.fields.first { $0.key == key }?.localizedLabel ?? String(localized: "Expires")) {
