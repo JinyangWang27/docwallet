@@ -189,7 +189,7 @@ fn find_full_name(text: &str) -> Option<String> {
         }
         let s = &s[start..];
         let end = s
-            .find(|c: char| !(latin(c) || " '’‘-.".contains(c)))
+            .find(|c: char| !(latin(c) || c.is_whitespace() || "'’‘-.".contains(c)))
             .unwrap_or(s.len());
         let all: Vec<&str> = s[..end].split_whitespace().collect();
         let is_label_word = |w: &str| {
@@ -229,6 +229,10 @@ fn find_full_name(text: &str) -> Option<String> {
             let inline = &rest[..stop];
             if inline.chars().any(latin) {
                 return name_in(inline);
+            }
+            // Another field has started on the label's row ("Name Place of Birth"): what is below is its value.
+            if stop < rest.len() {
+                return None;
             }
             // A label row ("Name", "Name الاسم", "الاسم سام"): the name is on a row below.
             lines[i + 1..]
@@ -1678,6 +1682,14 @@ mod tests {
         assert_eq!(names(D, "Name\n784-1234-1134567-AE"), (None, None));
         // One word: a given name only.
         assert_eq!(names(D, "Name SAMI\nNationality"), (None, Some("SAMI".into())));
+        // An empty label followed on its row by another field's label: the row below is that field's value.
+        assert_eq!(names(D, "Name Place of Birth\nABU DHABI"), (None, None));
+        // Tabs and non-breaking spaces between the words keep the whole name.
+        assert_eq!(names(D, "Name: SAMI\tSAMPLE"), name("SAMPLE", "SAMI"));
+        assert_eq!(
+            names(D, "Name SAMI\u{a0}KHALID SAMPLE"),
+            name("SAMPLE", "SAMI KHALID")
+        );
     }
 
     #[test]
