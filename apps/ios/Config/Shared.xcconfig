@@ -1,0 +1,6 @@
+// Project-wide build settings that are not in project.pbxproj.
+//
+// Settings that differ per developer, such as the signing team, go in Local.xcconfig, which is
+// git-ignored. Copy Local.xcconfig.example to Local.xcconfig and set your own team to build for a device.
+// Simulator builds and tests work without it.
+#include? "Local.xcconfig"

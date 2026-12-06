@@ -65,12 +65,16 @@ To update the String Catalog after changing UI text: build for the simulator wit
 `ci_scripts/ci_post_clone.sh` installs Rust and runs `scripts/build-core.sh`, because the core's framework and
 Swift bindings are git-ignored. The core comes from `core/` in the same clone, so no token or pinned revision
 is needed.
+The script also writes `Config/Local.xcconfig` from Xcode Cloud's `CI_TEAM_ID`, because the signing team is not in the
+project.
 
 ## Run on your iPhone
 
 1. Run `scripts/build-core.sh`, then open `DocWallet.xcodeproj` in Xcode.
-2. Select the **DocWallet** target → *Signing & Capabilities*. Choose your Team (a free Apple ID works),
-   and if Xcode reports the identifier is taken, change the bundle identifier to something unique
+2. Set your signing team: copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` and put your team ID
+   in it (a free Apple ID works). The file is git-ignored, so the team stays out of the project file; choosing
+   the team in *Signing & Capabilities* instead writes it into `project.pbxproj`, which should not be
+   committed. If Xcode reports the identifier is taken, change the bundle identifier to something unique
    (e.g. `com.<you>.docwallet`).
 3. Connect the iPhone, enable **Developer Mode** (Settings → Privacy & Security), and select it as the run
    destination.
