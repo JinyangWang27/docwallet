@@ -867,15 +867,15 @@ fn push_sex(text: &str, push: &mut impl FnMut(&str, String, bool)) {
 const CERTIFICATE_NUMBER_LABELS: &[&str] = &[
     "certificate no",
     "certificate number",
-    "reference no",
-    "reference number",
     "registration no",
     "registration number",
-    "serial no",
-    "serial number",
     "证书编号",
     "证书编码",
 ];
+
+/// Generic number labels, read only when none of a certificate's own number labels has a number: a reference
+/// may be an application's or a case file's ("Application Reference No." above "Licence No.").
+const REFERENCE_NUMBER_LABELS: &[&str] = &["reference no", "reference number", "serial no", "serial number"];
 
 /// Captions of the holder's identity number (a Chinese resident ID, an Emirates ID). A certificate's number
 /// never runs into one, nor is it taken from the row below one.
@@ -919,16 +919,22 @@ fn push_certificate_fields(
         let licence_labels = LABELS.iter().find(|(key, _)| *key == "document_number");
         labels.extend(licence_labels.into_iter().flat_map(|(_, l)| l.iter()));
     }
-    if let Some(number) = find_after_labels(text, &labels, find_certificate_number) {
+    let number = find_after_labels(text, &labels, find_certificate_number)
+        .or_else(|| find_after_labels(text, REFERENCE_NUMBER_LABELS, find_certificate_number));
+    if let Some(number) = number {
         push("certificate_number", number.clone(), false);
         push("document_number", number, false);
     }
 }
 
 /// A certificate's number, unless it is the holder's identity number: a valid Chinese resident ID number or
-/// an Emirates ID number is never a certificate's.
+/// an Emirates ID number (hyphenated, or 15 digits starting `784` when OCR drops the hyphens) is never a
+/// certificate's.
 fn find_certificate_number(s: &str) -> Option<String> {
-    find_labelled_number(s).filter(|n| !cn_resident_id_valid(n) && find_emirates_id(n).is_none())
+    let compact_emirates_id =
+        |n: &str| n.len() == 15 && n.starts_with("784") && n.bytes().all(|c| c.is_ascii_digit());
+    find_labelled_number(s)
+        .filter(|n| !cn_resident_id_valid(n) && find_emirates_id(n).is_none() && !compact_emirates_id(n))
 }
 
 /// Where any known field label starts in a folded row: those of `LABELS`, places, names, boundaries,
@@ -942,6 +948,7 @@ fn field_label_starts(folded: &str) -> Vec<usize> {
         .chain(BOUNDARY_LABELS.iter())
         .chain(ID_NUMBER_LABELS.iter())
         .chain(CERTIFICATE_NUMBER_LABELS.iter())
+        .chain(REFERENCE_NUMBER_LABELS.iter())
         .chain(AWARD_DATE_LABELS.iter())
         .flat_map(|l| label_positions(folded, l).collect::<Vec<_>>())
         .collect()
@@ -2330,6 +2337,9 @@ mod tests {
             "Licence to practise\nRegistration No\nEmirates ID 784-1990-1234567-6",
             "Licence to practise\nRegistration No\n784-1990-1234567-6",
             "Licence to practise\nRegistration No.  ID Number 784-1990-1234567-6",
+            // OCR may drop the hyphens.
+            "Licence to practise\nRegistration No\n784199012345676",
+            "MEDICAL LICENCE\nLicence No.\n784199012345676",
         ] {
             assert_eq!(got(DocumentType::ProfessionalLicence, text), pairs(&[]), "{text}");
         }
@@ -2346,6 +2356,18 @@ mod tests {
                 "MEDICAL LICENSE\nLicense No MD-123456"
             ),
             pairs(&[("document_number", "MD-123456")])
+        );
+        // A licence's own number wins over a generic reference printed above it.
+        let referenced = "MEDICAL LICENCE\nApplication Reference No. APP-12345\nLicence No. MD-67890";
+        assert_eq!(
+            got(DocumentType::ProfessionalLicence, referenced),
+            pairs(&[("document_number", "MD-67890")])
+        );
+        let clearance_ref =
+            "POLICE CLEARANCE CERTIFICATE\nReference No. REF-55501\nCertificate No. PCC-778812";
+        assert_eq!(
+            got(DocumentType::PoliceClearance, clearance_ref),
+            pairs(&[("certificate_number", "PCC-778812")])
         );
         // A number label beside an ID caption still reads its own value.
         let beside = "证书编号 ZS2026001234 身份证号码 11010519491231002X";

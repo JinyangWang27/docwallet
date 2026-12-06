@@ -276,11 +276,16 @@ pub fn detect_document_type(ocr_text: &str, today: Date) -> Option<TypeDetection
     };
     let mentions_type = |document_type: DocumentType| first_mention(document_type).is_some();
     // The other titles, in `KEYWORDS` order: the first type named.
-    let other_type = KEYWORDS
-        .iter()
-        .map(|(t, _)| *t)
-        .filter(|t| !WHOLE_WORD_TYPES.contains(t))
-        .find(|t| mentions_type(*t));
+    let other_types = || {
+        KEYWORDS
+            .iter()
+            .map(|(t, _)| *t)
+            .filter(|t| !WHOLE_WORD_TYPES.contains(t))
+    };
+    let other_type = other_types().find(|t| mentions_type(*t));
+    // Where the first of the other titles is printed (not the first in `KEYWORDS` order: a passport that
+    // names a visa further down is headed by its own title).
+    let first_other = other_types().filter_map(first_mention).min();
     // A certificate or licence named no later than the other title: a document's title heads it, so a
     // clearance names the passport or visa it is for below its own title, while a visa or passport that
     // mentions a clearance, a degree or a licence ("A police clearance is required") prints its own title
@@ -292,11 +297,7 @@ pub fn detect_document_type(ocr_text: &str, today: Date) -> Option<TypeDetection
         .enumerate()
         .filter_map(|(i, t)| first_mention(t).map(|at| (at, i, t)))
         .min_by_key(|&(at, i, _)| (at, i))
-        .filter(|(at, _, _)| {
-            other_type
-                .and_then(first_mention)
-                .is_none_or(|other| *at <= other)
-        })
+        .filter(|(at, _, _)| first_other.is_none_or(|other| *at <= other))
         .map(|(_, _, t)| t);
     // A title alone: the number's check digits back the number, not the type.
     let titled = |document_type| {
@@ -357,9 +358,10 @@ fn word_positions<'a>(line: &'a str, word: &'a str) -> impl Iterator<Item = usiz
         let before = line[..p].chars().next_back();
         let after = line[p + word.len()..].chars().next();
         let latin = |c: char| c.is_ascii_alphanumeric() || (c.is_alphabetic() && (c as u32) < 0x250);
-        let arabic = |c: char| ('\u{0600}'..='\u{06FF}').contains(&c);
+        let arabic = |c: char| ('\u{0600}'..='\u{06FF}').contains(&c) && c.is_alphanumeric();
         // Chinese isn't split into words by spaces, so it never joins. Arabic words take prefixes ("ال", "و":
-        // "البكالوريوس") but not a longer stem ("دبلوماسي", diplomatic, is not "دبلوم").
+        // "البكالوريوس") but not a longer stem ("دبلوماسي", diplomatic, is not "دبلوم"); Arabic punctuation
+        // ("،", "؛", "؟") ends a word.
         !before.is_some_and(latin) && !after.is_some_and(|c| latin(c) || arabic(c))
     })
 }
@@ -557,6 +559,8 @@ mod tests {
             ("Führungszeugnis", DocumentType::PoliceClearance),
             ("无犯罪记录证明", DocumentType::PoliceClearance),
             ("شهادة حسن سيرة وسلوك", DocumentType::PoliceClearance),
+            // Arabic punctuation ends a word.
+            ("شهادة حسن السيرة والسلوك،", DocumentType::PoliceClearance),
             ("Licence to practise medicine", DocumentType::ProfessionalLicence),
             (
                 "PROFESSIONAL LICENSE\nRegistered Nurse",
@@ -629,6 +633,13 @@ mod tests {
         for (text, expected) in cases {
             assert_eq!(detect(text), Some((expected, false)), "{text}");
         }
+        // The certificate is compared with the first title printed, not the first in the keyword table: a
+        // visa named further down doesn't put the degree ahead of the passport's own title. (Which of the
+        // other titles is chosen still follows the table.)
+        assert_ne!(
+            detect("PASSPORT\nProfession: Doctor of Medicine\nVisa pages follow").map(|d| d.0),
+            Some(DocumentType::Degree)
+        );
         // A Chinese identity card or an Emirates ID that mentions a degree stays an identity card.
         assert_eq!(
             detect("居民身份证\n公民身份号码 11010519491231002X\n学历 硕士"),
