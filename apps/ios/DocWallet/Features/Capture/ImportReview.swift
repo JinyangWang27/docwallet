@@ -11,7 +11,12 @@ final class ReviewPage: Identifiable {
     let id = UUID()
     let source: Int
     let isPDFPage: Bool
-    let original: CGImage
+    /// The page as imported. For PDF pages that aren't read by default this starts as a small preview, and is
+    /// rendered at full size only when the page is opened or read (see `loadFullSize`), so a long PDF doesn't
+    /// keep dozens of full-size pages in memory.
+    private(set) var original: CGImage
+    /// The PDF and page index to render the full-size page from, while `original` is still a preview.
+    @ObservationIgnored private var pendingPDFPage: (data: Data, index: Int)?
     /// Quarter turns clockwise.
     private(set) var turns = 0
     /// Crop corners in the turned image.
@@ -23,12 +28,26 @@ final class ReviewPage: Identifiable {
     /// Automatic straightening has run (or was skipped).
     var prepared = false
 
-    init(source: Int, isPDFPage: Bool, original: CGImage, reads: Bool) {
+    init(source: Int, isPDFPage: Bool, original: CGImage, reads: Bool, pendingPDFPage: (data: Data, index: Int)? = nil) {
         self.source = source
         self.isPDFPage = isPDFPage
         self.original = original
         self.shown = original
         self.reads = reads
+        self.pendingPDFPage = pendingPDFPage
+    }
+
+    /// Replaces a PDF page's preview with the full-size page. The crop is in relative coordinates, so it carries over.
+    func loadFullSize() {
+        guard let pending = pendingPDFPage else { return }
+        pendingPDFPage = nil
+        guard
+            let image = ImageProcessing.pdfPageImages(
+                pending.data, pages: pending.index..<(pending.index + 1), dimension: ImportReviewModel.pdfPageDimension
+            ).first
+        else { return }
+        original = image
+        shown = PageCorrection.rotated(image, quarterTurns: turns)
     }
 
     func rotateClockwise() {
@@ -52,11 +71,18 @@ final class ImportReviewModel: Identifiable {
     static let maxPDFPages = 30
     /// PDF pages read unless the user chooses otherwise.
     static let defaultReadPDFPages = 4
+    /// Longer side, in pixels, of PDF pages rendered for review and reading, and of their small previews.
+    static let pdfPageDimension: CGFloat = 1800
+    static let pdfPreviewDimension: CGFloat = 240
 
     let sources: [ImportSource]
     private(set) var pages: [ReviewPage] = []
     var selectedID: UUID?
     private(set) var preparing = false
+    /// Set by Cancel, so a Continue still preparing pages doesn't hand back the imports afterwards.
+    private(set) var isCancelled = false
+
+    func cancel() { isCancelled = true }
 
     init(sources: [ImportSource]) {
         self.sources = sources
@@ -65,10 +91,19 @@ final class ImportReviewModel: Identifiable {
             case .image(let image):
                 pages.append(ReviewPage(source: i, isPDFPage: false, original: image, reads: true))
             case .pdf(let data, _):
-                let images = ImageProcessing.pdfPageImages(data, pages: 0..<Self.maxPDFPages, dimension: 1800)
-                for (n, image) in images.enumerated() {
+                // Pages read by default at full size; the rest as previews until they are opened or read.
+                let full = ImageProcessing.pdfPageImages(
+                    data, pages: 0..<Self.defaultReadPDFPages, dimension: Self.pdfPageDimension)
+                let previews = ImageProcessing.pdfPageImages(
+                    data, pages: full.count..<Self.maxPDFPages, dimension: Self.pdfPreviewDimension)
+                for image in full {
+                    pages.append(ReviewPage(source: i, isPDFPage: true, original: image, reads: true))
+                }
+                for (n, image) in previews.enumerated() {
                     pages.append(
-                        ReviewPage(source: i, isPDFPage: true, original: image, reads: n < Self.defaultReadPDFPages))
+                        ReviewPage(
+                            source: i, isPDFPage: true, original: image, reads: false,
+                            pendingPDFPage: (data, full.count + n)))
                 }
             }
         }
@@ -84,11 +119,13 @@ final class ImportReviewModel: Identifiable {
         preparing = true
         defer { preparing = false }
         for page in pages where !page.prepared && page.reads {
+            guard !isCancelled else { return }
             await prepareOne(page, today: today)
         }
     }
 
     func prepareOne(_ page: ReviewPage, today: IsoDate) async {
+        page.loadFullSize()
         let original = page.original
         let isPDF = page.isPDFPage
         let (turns, quad) = await Task.detached(priority: .userInitiated) {
@@ -113,6 +150,7 @@ final class ImportReviewModel: Identifiable {
                 return ReviewedImport(
                     kind: .image, data: jpeg, pageCount: 1, ocrImages: page.reads ? [page.corrected] : [])
             case .pdf(let data, let count):
+                own.filter(\.reads).forEach { $0.loadFullSize() }
                 return ReviewedImport(
                     kind: .pdf, data: data, pageCount: count, ocrImages: own.filter(\.reads).map(\.corrected))
             }
@@ -151,7 +189,12 @@ struct ImportReviewView: View {
         .navigationTitle("Review")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") {
+                    model.cancel()
+                    onCancel()
+                }
+            }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Continue") { finish() }
                     .disabled(model.preparing || finishing)
@@ -202,6 +245,7 @@ struct ImportReviewView: View {
                 HStack(spacing: 10) {
                     ForEach(Array(model.pages.enumerated()), id: \.element.id) { n, page in
                         PageThumb(page: page, number: n + 1, isSelected: page.id == model.selected?.id) {
+                            page.loadFullSize()
                             model.selectedID = page.id
                             if !page.prepared && page.reads {
                                 Task { await model.prepareOne(page, today: ISODay.today) }
@@ -221,6 +265,7 @@ struct ImportReviewView: View {
         Task {
             // Pages the user switched on later still get straightened before they are read.
             await model.prepare(today: ISODay.today)
+            guard !model.isCancelled else { return }
             let result = model.result()
             finishing = false
             onDone(result)

@@ -8,6 +8,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 keys = set()
 for f in glob.glob(os.path.join(ROOT, "build/DerivedData/Build/Intermediates.noindex/DocWallet.build/"
                                       "Debug-iphonesimulator/DocWallet.build/Objects-normal/*/*.stringsdata")):
+    # Symbols Xcode generates from the catalog itself would mark its manual entries as found in code.
+    if os.path.basename(f).startswith("GeneratedStringSymbols_"):
+        continue
     # Only the Localizable table; InfoPlist.xcstrings (localized app name) is maintained by hand.
     keys |= {e["key"] for e in json.load(open(f)).get("tables", {}).get("Localizable", [])}
 if not keys:
@@ -316,6 +319,9 @@ ZH = {
     "Camera scanning isn't available on this device.": "此设备不支持相机扫描。",
     "Change": "更改",
     "Change document type": "更改证件类型",
+    "Change to %@?": "要更改为%@吗？",
+    "Change Type": "更改类型",
+    "These details will be removed: %@": "以下信息将被移除：%@",
     "Choose Type": "选择类型",
     "Common": "常用",
     "DocWallet couldn't tell what kind of document this is. Choose its type, and the details it can read will be filled in.": "卡包无法判断这是哪种证件。请选择类型，能识别的信息会自动填入。",

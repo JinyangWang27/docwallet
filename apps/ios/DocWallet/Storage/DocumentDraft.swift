@@ -47,6 +47,8 @@ final class DocumentDraft: Identifiable {
     /// Set when a scanned name matched no holder. Saving (while `holderID` is nil) then adds a person named after
     /// the current name fields, so corrections to a misread name carry over.
     var proposesNewHolder = false
+    /// The holder chosen before a scanned name proposed a new person, restored if a type change drops that name.
+    private var holderBeforeProposal: UUID?
     var newHolderName: String? {
         proposesNewHolder && !scannedName.isEmpty ? scannedName.capitalized : nil
     }
@@ -116,9 +118,24 @@ final class DocumentDraft: Identifiable {
             }
             return field
         } + old.filter(\.isCustom)
+        // A proposed new person named by the scan has no name left once the new type lacks name fields (or
+        // until the scan is read again for it): go back to the holder chosen before the scan.
+        if proposesNewHolder && holderID == nil && newHolderName == nil {
+            proposesNewHolder = false
+            holderID = holderBeforeProposal
+        }
         let trimmed = title.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty || trimmed == oldName { title = newType.localizedName }
         reminderDays = newType.template.expiryDateKey == nil ? nil : defaultReminderDays
+    }
+
+    /// Labels of values the user entered that `retype(to:)` would drop, because the new type has no such field
+    /// (or one of another kind). Scanned values aren't counted: they are read again for the new type.
+    func valuesLost(byRetypingTo newType: DocumentType) -> [String] {
+        let kept = Dictionary(newType.template.fields.map { ($0.key, $0.kind) }, uniquingKeysWith: { a, _ in a })
+        return fields
+            .filter { !$0.isCustom && !$0.value.isEmpty && !$0.fromScan && kept[$0.key] != $0.kind }
+            .map(\.displayLabel)
     }
 
     /// Everything the user can change, to tell whether Cancel would lose anything.
@@ -210,6 +227,7 @@ final class DocumentDraft: Identifiable {
             proposesNewHolder = false
         } else if matches.isEmpty {
             guard existingID == nil else { return }
+            if let holderID { holderBeforeProposal = holderID }
             holderID = nil
             proposesNewHolder = true
         } else {

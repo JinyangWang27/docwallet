@@ -71,6 +71,8 @@ struct DocumentEditorView: View {
     @State private var upfrontIDs: Set<UUID> = []
     @State private var appeared = false
     @State private var showingTypes = false
+    /// A type change waiting for the user to accept losing the values the new type has no field for.
+    @State private var pendingType: DocumentType?
     @State private var typeWasDetected = false
     @State private var reviewing: ImportReviewModel?
     @State private var showingProtection = false
@@ -233,6 +235,16 @@ struct DocumentEditorView: View {
                         }
                 }
             }
+            .confirmationDialog(
+                pendingType.map { Text("Change to \($0.localizedName)?") } ?? Text(verbatim: ""),
+                isPresented: Binding(get: { pendingType != nil }, set: { if !$0 { pendingType = nil } }),
+                titleVisibility: .visible, presenting: pendingType
+            ) { type in
+                Button("Change Type", role: .destructive) { retype(to: type) }
+                    .accessibilityIdentifier("confirmChangeType")
+            } message: { type in
+                Text("These details will be removed: \(draft.valuesLost(byRetypingTo: type).joined(separator: ", "))")
+            }
             .sheet(item: $suggestionResult) { result in
                 SuggestionsView(result: result, type: draft.type) {
                     draft.applyScan($0, holders: holders)
@@ -277,6 +289,15 @@ struct DocumentEditorView: View {
     private func changeType(to type: DocumentType) {
         showingTypes = false
         guard type != draft.type else { return }
+        if draft.valuesLost(byRetypingTo: type).isEmpty {
+            retype(to: type)
+        } else {
+            pendingType = type
+        }
+    }
+
+    private func retype(to type: DocumentType) {
+        pendingType = nil
         draft.retype(to: type, defaultReminderDays: AppSettings.defaultReminderDays(for: type))
         typeWasDetected = false
         upfrontIDs = []

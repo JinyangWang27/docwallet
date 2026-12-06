@@ -232,6 +232,25 @@ final class WalletFlowUITests: XCTestCase {
         XCTAssertEqual(app.textFields["field.surname"].value as? String, "ERIKSSON", "filled again from the same scan")
     }
 
+    /// Changing the type asks first when a value the user typed has no field in the new type.
+    func testChangingTypeAsksBeforeDroppingTypedValues() {
+        let app = launch(reset: true)
+        onboard(app)
+        addManually(.passport, in: app)
+        let surname = app.textFields["field.surname"]
+        scrollTo(surname, in: app)
+        surname.tap()
+        surname.typeText("PERSON\n")
+
+        app.buttons["changeType"].tap()
+        XCTAssertTrue(app.buttons["type.bank_card"].waitForExistence(timeout: 5))
+        app.buttons["type.bank_card"].tap()
+        let confirm = app.buttons["confirmChangeType"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "a bank card has no surname, so the change is confirmed first")
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["Bank Card"].waitForExistence(timeout: 5))
+    }
+
     /// Manual path: the type list puts common types first and can be searched.
     func testTypeListSearch() {
         let app = launch(reset: true)

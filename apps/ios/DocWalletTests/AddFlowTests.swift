@@ -46,6 +46,30 @@ final class AddFlowTests: XCTestCase {
         XCTAssertEqual(saved.type, .passport)
     }
 
+    func testValuesLostCountsOnlyTypedValuesWithoutAField() {
+        let draft = DocumentDraft(type: .passport, holderID: UUID(), defaultReminderDays: 180)
+        draft.apply(suggestFields(documentType: .passport, ocrText: Fixture.mrz, today: "2026-01-01"))
+        XCTAssertEqual(draft.valuesLost(byRetypingTo: .bankCard), [], "scanned values are read again, not lost")
+        let i = draft.fields.firstIndex { $0.key == "place_of_birth" }!
+        draft.fields[i].value = "Utopia City"
+        XCTAssertEqual(draft.valuesLost(byRetypingTo: .nationalId).count, 1, "national IDs have no place of birth")
+        XCTAssertEqual(draft.valuesLost(byRetypingTo: .passport), [])
+    }
+
+    func testRetypeDroppingTheScannedNameRestoresTheHolder() {
+        let holder = UUID()
+        let draft = DocumentDraft(type: .passport, holderID: holder, defaultReminderDays: 180)
+        draft.applyScan(suggestFields(documentType: .passport, ocrText: Fixture.mrz, today: "2026-01-01"), holders: [])
+        XCTAssertNil(draft.holderID)
+        XCTAssertNotNil(draft.newHolderName, "the scanned name proposes a new person")
+
+        draft.retype(to: .bankCard, defaultReminderDays: nil)
+
+        XCTAssertEqual(draft.holderID, holder)
+        XCTAssertFalse(draft.proposesNewHolder)
+        XCTAssertTrue(draft.canSave)
+    }
+
     func testContentSignatureNoticesEdits() {
         let draft = DocumentDraft(type: .passport, holderID: UUID(), defaultReminderDays: 180)
         let start = draft.contentSignature
