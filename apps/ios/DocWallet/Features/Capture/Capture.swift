@@ -204,12 +204,16 @@ struct DocumentScannerView: UIViewControllerRepresentable {
 
 struct PDFKitView: UIViewRepresentable {
     let document: PDFDocument
+    var background: UIColor = .systemGroupedBackground
+    /// One page at a time, swiped sideways (the full-screen show mode).
+    var singlePage = false
 
     func makeUIView(context: Context) -> PDFView {
         let view = PDFView()
         view.autoScales = true
-        view.displayMode = .singlePageContinuous
-        view.backgroundColor = .systemGroupedBackground
+        view.displayMode = singlePage ? .singlePage : .singlePageContinuous
+        if singlePage { view.usePageViewController(true) }
+        view.backgroundColor = background
         view.document = document
         return view
     }

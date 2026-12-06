@@ -70,6 +70,11 @@ enum ImportLoader {
         }
 
         static func sample() -> [ImportSource] {
+            samplePage().map { [.image(PageCorrection.rotated($0, quarterTurns: 3))] } ?? []
+        }
+
+        /// A made-up passport data page (the ICAO specimen's MRZ), upright.
+        static func samplePage() -> CGImage? {
             let lines = [
                 "PASSPORT  UTOPIA", "Surname ERIKSSON", "Given names ANNA MARIA", "",
                 "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<", "L898902C36UTO7408122F1204159ZE184226B<<<<<10",
@@ -87,8 +92,7 @@ enum ImportLoader {
                         withAttributes: [.font: font, .foregroundColor: UIColor.black])
                 }
             }
-            guard let cg = page.cgImage else { return [] }
-            return [.image(PageCorrection.rotated(cg, quarterTurns: 3))]
+            return page.cgImage
         }
     #endif
 }

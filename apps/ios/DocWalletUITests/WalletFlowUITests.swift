@@ -54,21 +54,21 @@ final class WalletFlowUITests: XCTestCase {
 
         // Unlocked session (a new wallet has nothing to unlock yet): protected values show until the eye hides them.
         row.tap()
-        XCTAssertTrue(app.staticTexts["PERSON"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["X0000000"].waitForExistence(timeout: 5), "shown by default while unlocked")
+        XCTAssertTrue(showing("PERSON", in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(showing("X0000000", in: app).waitForExistence(timeout: 10), "shown by default while unlocked")
         app.buttons["toggleProtected"].tap()
-        XCTAssertTrue(app.staticTexts["Hidden"].waitForExistence(timeout: 5), "the eye masks protected values")
-        XCTAssertFalse(app.staticTexts["X0000000"].exists)
+        XCTAssertTrue(showing("Hidden", in: app).waitForExistence(timeout: 5), "the eye masks protected values")
+        XCTAssertFalse(showing("X0000000", in: app).exists)
         snapshot(app, "detail-hidden")
         app.buttons["toggleProtected"].tap()
-        XCTAssertTrue(app.staticTexts["X0000000"].waitForExistence(timeout: 5))
+        XCTAssertTrue(showing("X0000000", in: app).waitForExistence(timeout: 5))
 
         // Relaunch: the wallet is locked until Face ID (which UI tests can't pass); nothing shows behind it.
         app.terminate()
         app = launch(reset: false)
         XCTAssertTrue(app.buttons["unlock"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons.containing(NSPredicate(format: "label CONTAINS 'Passport'")).firstMatch.exists)
-        XCTAssertFalse(app.staticTexts["X0000000"].exists)
+        XCTAssertFalse(showing("X0000000", in: app).exists)
         snapshot(app, "locked")
     }
 
@@ -122,7 +122,7 @@ final class WalletFlowUITests: XCTestCase {
         let row = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Passport'")).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.tap()
-        XCTAssertTrue(app.staticTexts["PERSON"].waitForExistence(timeout: 5))
+        XCTAssertTrue(showing("PERSON", in: app).waitForExistence(timeout: 5))
         // Secondary actions sit in the toolbar's overflow menu.
         let more = app.navigationBars.buttons.matching(NSPredicate(format: "label == 'More'")).firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 5))
@@ -275,6 +275,53 @@ final class WalletFlowUITests: XCTestCase {
         }
         app.buttons["tripCheckButton"].tap()
         XCTAssertTrue(app.navigationBars["Trip Check"].waitForExistence(timeout: 5))
+    }
+
+    /// Any element whose label contains `text` (a detail row reads as one element: "Surname, PERSON").
+    private func showing(_ text: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+    }
+
+    /// Detail screen: a tap on a row copies it, the protection tip goes once dismissed, and an attachment can be
+    /// shown full screen.
+    func testDetailCopyTipAndFullScreenAttachment() {
+        let app = XCUIApplication()
+        app.launchEnvironment["DOCWALLET_DATA_SUFFIX"] = "UITests"
+        app.launchArguments += ["-resetTestData", "-seedScreenshotData", "-AppleLanguages", "(en)", "-AppleLocale", "en_GB"]
+        app.launch()
+        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Passport' AND label CONTAINS 'Emma'")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 15))
+        card.tap()
+
+        let tip = app.buttons["dismissProtectionTip"]
+        XCTAssertTrue(tip.waitForExistence(timeout: 5))
+        tip.tap()
+        XCTAssertFalse(tip.waitForExistence(timeout: 2))
+
+        let number = app.buttons["fieldRow.document_number"]
+        XCTAssertTrue(number.waitForExistence(timeout: 5))
+        number.tap()
+        XCTAssertTrue(showing("Copied", in: app).waitForExistence(timeout: 5), "a tap anywhere on the row copies")
+        snapshot(app, "detail-copied")
+
+        let attachment = app.buttons["attachment.0"]
+        for _ in 0..<6 where !attachment.isHittable { app.swipeUp() }
+        attachment.tap()
+        let show = app.buttons["showFullScreen"]
+        XCTAssertTrue(show.waitForExistence(timeout: 10))
+        show.tap()
+        let close = app.buttons["closeFullScreen"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        snapshot(app, "attachment-full-screen")
+        close.tap()
+        XCTAssertTrue(show.waitForExistence(timeout: 5))
+        app.buttons["Done"].tap()
+
+        // The tip stays dismissed on other documents too.
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Passport' AND label CONTAINS 'Leo'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["fieldRow.document_number"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["dismissProtectionTip"].exists)
     }
 
     private enum AddType: String { case passport }

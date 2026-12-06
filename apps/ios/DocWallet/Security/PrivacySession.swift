@@ -94,6 +94,8 @@ enum AppSettings {
     /// Time the user closed the home screen backup banner; it stays hidden for `backupBannerSnooze`.
     static let backupBannerDismissedKey = "backupBannerDismissedAt"
     static let collapsedSectionsKey = "collapsedHomeSections"
+    /// The detail screen's tip about protected details and copying has been dismissed.
+    static let protectionTipDismissedKey = "protectionTipDismissed"
     static let backupBannerSnooze: TimeInterval = 14 * 86_400
     static let clipboardSecondsKey = "clipboardSeconds"
     /// `timeIntervalSince1970` of the last backup the user saved; 0 when there has never been one.

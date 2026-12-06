@@ -18,6 +18,8 @@ struct DocumentDetailView: View {
     @State private var confirmDelete = false
     @State private var toast: String?
     @State private var deleteError = false
+    @State private var presenting: AttachmentPreview?
+    @AppStorage(AppSettings.protectionTipDismissedKey) private var tipDismissed = false
 
     private var template: DocumentTemplate { document.type.template }
 
@@ -32,6 +34,7 @@ struct DocumentDetailView: View {
         List {
             header
             if template.issueDateKey != nil || template.expiryDateKey != nil { validity }
+            if !tipDismissed && document.fields.contains(where: \.isProtected) { protectionTip }
             Section {
                 if detailFields.isEmpty {
                     Text("No details yet. Tap Edit to add them.").foregroundStyle(.secondary)
@@ -45,9 +48,7 @@ struct DocumentDetailView: View {
             } header: {
                 Text("Details")
             } footer: {
-                if document.fields.contains(where: \.isProtected) {
-                    Text("Protected details are encrypted on this device. Tap the eye to hide them. Copied values stay on this device and clear from the clipboard after \(clipboardSeconds) seconds, but apps you paste into keep what they receive.")
-                }
+                if !detailFields.isEmpty { Text("Tap a detail to copy it.") }
             }
             attachmentsSection
         }
@@ -83,6 +84,7 @@ struct DocumentDetailView: View {
         .alert("Couldn't Delete", isPresented: $deleteError) { Button("OK", role: .cancel) {} }
         .sheet(item: $editingDraft) { draft in DocumentEditorView(draft: draft) }
         .sheet(item: $viewing) { AttachmentViewer(preview: $0) }
+        .fullScreenCover(item: $presenting) { AttachmentPresenter(preview: $0) }
         .sheet(item: $sharing) { ShareSheet(file: $0) }
         .overlay(alignment: .bottom) {
             if let toast { Toast(text: toast) }
@@ -91,6 +93,7 @@ struct DocumentDetailView: View {
         .protectedActionAlerts(handler)
         .onChange(of: privacy.lockGeneration) {
             viewing = nil
+            presenting = nil
             sharing = nil
         }
         // Shown values are decrypted again when the app is active again, after an edit, and when the eye is
@@ -110,6 +113,24 @@ struct DocumentDetailView: View {
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
                 .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    /// Shown once, until dismissed: what the lock means and what copying does.
+    private var protectionTip: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Protected details", systemImage: "lock.shield.fill")
+                    .font(.headline)
+                    .foregroundStyle(.tint)
+                Text("Details with a lock are encrypted on this device; the eye hides them. Copied values stay on this device and clear from the clipboard after \(clipboardSeconds) seconds, but apps you paste into keep what they receive.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Button("Got It") { withAnimation { tipDismissed = true } }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("dismissProtectionTip")
+            }
+            .padding(.vertical, 4)
         }
     }
 
@@ -169,6 +190,15 @@ struct DocumentDetailView: View {
                         Button("Remove", role: .destructive) { try? store.deleteAttachment(attachment) }
                     }
                 }
+                .contextMenu {
+                    if available {
+                        Button { open(attachment, fullScreen: true) } label: {
+                            Label("Show Full Screen", systemImage: "arrow.up.left.and.arrow.down.right")
+                        }
+                    }
+                }
+                .accessibilityAction(named: Text("Show Full Screen")) { open(attachment, fullScreen: true) }
+                .accessibilityIdentifier("attachment.\(attachment.sortIndex)")
             }
         }
     }
@@ -214,16 +244,17 @@ struct DocumentDetailView: View {
         }
     }
 
-    private func open(_ attachment: DocumentAttachment) {
+    private func open(_ attachment: DocumentAttachment, fullScreen: Bool = false) {
         Task {
             await handler.run { method in
                 let data = try await store.attachmentData(attachment, method: method)
                 guard let pdf = ImageProcessing.displayDocument(data, kind: attachment.kind) else {
                     throw VaultError.corrupted
                 }
-                viewing = AttachmentPreview(
+                let preview = AttachmentPreview(
                     title: attachment.label, document: pdf,
                     file: .attachment(data, kind: attachment.kind, documentTitle: document.title, label: attachment.label))
+                if fullScreen { presenting = preview } else { viewing = preview }
             }
         }
     }
@@ -259,6 +290,7 @@ struct DocumentDetailView: View {
     }
 }
 
+/// A detail. Tapping anywhere on it copies the value; the copy symbol only shows that it can.
 struct FieldRow: View {
     let field: DocumentField
     let revealed: String?
@@ -272,32 +304,40 @@ struct FieldRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    Text(field.displayLabel)
-                    if field.isProtected { Image(systemName: "lock.fill").imageScale(.small) }
+        Button(action: onCopy) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        Text(field.displayLabel)
+                        if field.isProtected { Image(systemName: "lock.fill").imageScale(.small) }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    if let shownValue {
+                        Text(shownValue)
+                            .font(field.isProtected ? .body.monospaced() : .body)
+                            .foregroundStyle(.primary)
+                            .privacySensitive(field.isProtected)
+                            .multilineTextAlignment(.leading)
+                    } else {
+                        Text(verbatim: "••••••••")
+                            .font(.body.monospaced())
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel(Text("Hidden"))
+                    }
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                if let shownValue {
-                    Text(shownValue)
-                        .font(field.isProtected ? .body.monospaced() : .body)
-                        .privacySensitive(field.isProtected)
-                        .textSelection(.disabled)
-                } else {
-                    Text(verbatim: "••••••••")
-                        .font(.body.monospaced())
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel(Text("Hidden"))
-                }
+                Spacer()
+                Image(systemName: "doc.on.doc")
+                    .foregroundStyle(.tint)
+                    .accessibilityHidden(true)
             }
-            Spacer()
-            Button(action: onCopy) { Image(systemName: "doc.on.doc") }
-                .accessibilityLabel(Text("Copy \(field.displayLabel)"))
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.borderless)
-        .accessibilityElement(children: .contain)
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(Text("Copies the value"))
+        .accessibilityAction(named: Text("Copy \(field.displayLabel)"), onCopy)
+        .accessibilityIdentifier("fieldRow.\(field.key)")
     }
 }
 
@@ -314,6 +354,7 @@ struct AttachmentViewer: View {
     @Environment(\.dismiss) private var dismiss
     let preview: AttachmentPreview
     @State private var sharing: ExportedFile?
+    @State private var presenting = false
 
     var body: some View {
         NavigationStack {
@@ -327,8 +368,59 @@ struct AttachmentViewer: View {
                         Button { sharing = preview.file } label: { Label("Export", systemImage: "square.and.arrow.up") }
                             .accessibilityIdentifier("exportAttachment")
                     }
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { presenting = true } label: {
+                            Label("Show Full Screen", systemImage: "arrow.up.left.and.arrow.down.right")
+                        }
+                        .accessibilityIdentifier("showFullScreen")
+                    }
                 }
                 .sheet(item: $sharing) { ShareSheet(file: $0) }
+                .fullScreenCover(isPresented: $presenting) { AttachmentPresenter(preview: preview) }
+        }
+    }
+}
+
+/// An attachment filling the screen on black, for showing it at a counter: the screen is brightened and kept
+/// awake while it shows, and both are put back when it closes. Tap to show or hide the close button.
+struct AttachmentPresenter: View {
+    @Environment(\.dismiss) private var dismiss
+    let preview: AttachmentPreview
+    @State private var showsControls = true
+    @State private var savedBrightness: CGFloat?
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.ignoresSafeArea()
+            PDFKitView(document: preview.document, background: .black, singlePage: true)
+                .ignoresSafeArea()
+                .onTapGesture { withAnimation { showsControls.toggle() } }
+                .accessibilityLabel(Text(preview.title.isEmpty ? String(localized: "Attachment") : preview.title))
+            if showsControls {
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(.white.opacity(0.2), in: Circle())
+                }
+                .padding()
+                .accessibilityLabel(Text("Close"))
+                .accessibilityIdentifier("closeFullScreen")
+                .transition(.opacity)
+            }
+        }
+        .statusBarHidden()
+        .persistentSystemOverlays(.hidden)
+        .onAppear {
+            UIApplication.shared.isIdleTimerDisabled = true
+            let screen = UIScreen.main
+            savedBrightness = screen.brightness
+            screen.brightness = 1
+        }
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
+            if let savedBrightness { UIScreen.main.brightness = savedBrightness }
         }
     }
 }

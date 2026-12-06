@@ -16,14 +16,21 @@
             let surname = zh ? "LIN" : "CARTER"
             let country = zh ? "CHN" : "GBR"
 
-            func add(_ type: DocumentType, _ holder: Holder, title: String? = nil, _ values: [String: String]) throws {
+            func add(
+                _ type: DocumentType, _ holder: Holder, title: String? = nil, scan: Bool = false,
+                _ values: [String: String]
+            ) throws {
                 let draft = DocumentDraft(type: type, holderID: holder.id, defaultReminderDays: nil)
                 if let title { draft.title = title }
                 draft.fill(values)
+                if scan, let page = ImportLoader.samplePage(), let jpeg = ImageProcessing.jpeg(page) {
+                    draft.attachments.append(
+                        DraftAttachment(kind: .image, label: String(localized: "Front"), pageCount: 1, newData: jpeg))
+                }
                 _ = try store.save(draft)
             }
 
-            try add(.passport, emma, [
+            try add(.passport, emma, scan: true, [
                 "surname": surname, "given_names": zh ? "XIAO" : "EMMA", "document_number": "X4820157",
                 "nationality": country, "issuing_country": country, "date_of_birth": "1988-04-12",
                 "issue_date": "2022-06-03", "expiry_date": day(4 * 365),

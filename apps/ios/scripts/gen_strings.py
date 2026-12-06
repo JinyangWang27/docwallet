@@ -353,6 +353,13 @@ ZH = {
     "No Matching Documents": "没有符合条件的证件",
     "Nothing has been added for this person yet.": "还没有为此成员添加证件。",
     "Show documents of": "显示谁的证件",
+    "Close": "关闭",
+    "Copies the value": "复制此内容",
+    "Details with a lock are encrypted on this device; the eye hides them. Copied values stay on this device and clear from the clipboard after %lld seconds, but apps you paste into keep what they receive.": "带锁的信息在本设备上加密保存，点按眼睛图标可将其隐藏。复制的内容只保留在本设备上，并在 %lld 秒后从剪贴板清除，但粘贴到其他应用中的内容会被保留。",
+    "Got It": "知道了",
+    "Protected details": "受保护的信息",
+    "Show Full Screen": "全屏显示",
+    "Tap a detail to copy it.": "点按某项信息即可复制。",
     "—": "—",
 }
 
