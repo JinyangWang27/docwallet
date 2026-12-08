@@ -82,8 +82,12 @@ const KEYWORDS: [(DocumentType, &[&str]); 11] = [
             "baccalaureate",
             "master of",
             "master in",
-            "master's",
-            "masters",
+            "master's degree",
+            "masters degree",
+            "master's in",
+            "masters in",
+            "master's of",
+            "masters of",
             "doctor of",
             "doctor in",
             "doctorate",
@@ -719,6 +723,11 @@ mod tests {
         );
         assert_eq!(detect("Postmaster of the village").map(|d| d.0), None);
         assert_eq!(detect("Headmaster\nof the school").map(|d| d.0), None);
+        // A licence to practise isn't a master's degree.
+        assert_eq!(
+            detect("Master’s Licence to Practise").map(|d| d.0),
+            Some(DocumentType::ProfessionalLicence)
+        );
         // "Degree of" alone names no qualification.
         assert_eq!(detect("Degree of disability: 60%").map(|d| d.0), None);
         // A wrapped title only counts when it starts in its own row: a passport's title isn't joined to a

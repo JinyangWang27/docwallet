@@ -966,7 +966,6 @@ const DEGREE_NAME_ENDS: &[&str] = &[
     "having",
     "at",
     "from",
-    "for",
     "awarded",
     "conferred",
     "upon",
@@ -1070,11 +1069,22 @@ fn find_degree_name(text: &str) -> Option<(String, Option<String>)> {
     let lines: Vec<&str> = text.lines().collect();
     lines.iter().enumerate().find_map(|(i, line)| {
         let folded = fold_label_text(line);
-        let start = DEGREE_NAME_STARTS
-            .iter()
-            .filter_map(|w| crate::detect::word_positions(&folded, w).next())
-            .min()?;
-        let mut rest = line[unfolded_offset(line, &folded, start)..].trim().to_string();
+        let start_in = |s: &str, limit: usize| {
+            DEGREE_NAME_STARTS
+                .iter()
+                .filter_map(|w| crate::detect::word_positions(s, w).find(|&p| p < limit))
+                .min()
+        };
+        let mut rest = match start_in(&folded, folded.len()) {
+            Some(start) => line[unfolded_offset(line, &folded, start)..].trim().to_string(),
+            None => {
+                // A start that itself wraps ("DOCTOR" above "OF PHILOSOPHY"), begun in this row.
+                let joined = format!("{} {}", line.trim_end(), lines.get(i + 1)?.trim());
+                let joined_folded = fold_label_text(&joined);
+                let start = start_in(&joined_folded, fold_label_text(line.trim_end()).len())?;
+                return degree_name_parts(&joined[unfolded_offset(&joined, &joined_folded, start)..]);
+            }
+        };
         // A title in large type wraps: "MASTER" above "OF SCIENCE", "Bachelor of" above "Arts".
         let rest_folded = fold_label_text(&rest);
         let words = rest_folded.split_whitespace().count();
@@ -1087,35 +1097,40 @@ fn find_degree_name(text: &str) -> Option<(String, Option<String>)> {
         if let Some(next) = lines.get(i + 1).filter(|_| wraps) {
             rest = format!("{rest} {}", next.trim());
         }
-        // A subject label on the row ("Bachelor of Arts   Major: History") ends the name.
-        let stops: Vec<&str> = DEGREE_NAME_ENDS
-            .iter()
-            .chain(FIELD_OF_STUDY_LABELS)
-            .copied()
-            .collect();
-        let name = cut_phrase(&rest, &stops);
-        let folded_name = fold_label_text(&name);
-        // The subject follows "in" (or Arabic "في"); a name printed alone has none.
-        let split = [" in ", " في "]
-            .iter()
-            .filter_map(|sep| folded_name.find(sep).map(|p| (p, sep.len())))
-            .min();
-        let (qualification, field) = match split {
-            Some((p, len)) => {
-                let at = unfolded_offset(&name, &folded_name, p);
-                let after = unfolded_offset(&name, &folded_name, p + len);
-                let field = name[after..].trim().to_string();
-                (
-                    name[..at].trim().to_string(),
-                    (!field.is_empty()).then_some(field),
-                )
-            }
-            None => (name, None),
-        };
-        // A sentence isn't a degree's name.
-        let n = qualification.split_whitespace().count();
-        (n > 0 && n <= 8 && qualification.chars().count() <= 80).then_some((qualification, field))
+        degree_name_parts(&rest)
     })
+}
+
+/// A degree's name and its subject from the text that starts with the name.
+fn degree_name_parts(rest: &str) -> Option<(String, Option<String>)> {
+    // A subject label on the row ("Bachelor of Arts   Major: History") ends the name.
+    let stops: Vec<&str> = DEGREE_NAME_ENDS
+        .iter()
+        .chain(FIELD_OF_STUDY_LABELS)
+        .copied()
+        .collect();
+    let name = cut_phrase(rest, &stops);
+    let folded_name = fold_label_text(&name);
+    // The subject follows "in" (or Arabic "في"); a name printed alone has none.
+    let split = [" in ", " في "]
+        .iter()
+        .filter_map(|sep| folded_name.find(sep).map(|p| (p, sep.len())))
+        .min();
+    let (qualification, field) = match split {
+        Some((p, len)) => {
+            let at = unfolded_offset(&name, &folded_name, p);
+            let after = unfolded_offset(&name, &folded_name, p + len);
+            let field = name[after..].trim().to_string();
+            (
+                name[..at].trim().to_string(),
+                (!field.is_empty()).then_some(field),
+            )
+        }
+        None => (name, None),
+    };
+    // A sentence isn't a degree's name.
+    let n = qualification.split_whitespace().count();
+    (n > 0 && n <= 8 && qualification.chars().count() <= 80).then_some((qualification, field))
 }
 
 /// A Chinese degree: the one awarded ("授予工学学士学位"), else the first named, with its discipline when
@@ -1221,13 +1236,19 @@ fn find_institution(text: &str) -> Option<String> {
     });
     let cn_school = |s: &str| -> Option<String> {
         let compact: String = s.chars().filter(|c| !c.is_whitespace()).collect();
-        ["大学", "学院"].iter().find_map(|w| {
-            compact.match_indices(w).find_map(|(p, _)| {
-                let end = p + w.len();
-                let name = cn_run_before(&compact, end, &["在", "于", "授予"]);
-                (3..=20).contains(&name.chars().count()).then(|| name.to_string())
+        // The longest name: a school within a university ("北京大学医学院") is named whole.
+        ["大学", "学院"]
+            .iter()
+            .flat_map(|w| {
+                compact
+                    .match_indices(w)
+                    .map(|(p, w)| p + w.len())
+                    .collect::<Vec<_>>()
             })
-        })
+            .map(|end| cn_run_before(&compact, end, &["在", "于", "授予"]))
+            .filter(|name| (3..=20).contains(&name.chars().count()))
+            .max_by_key(|name| name.chars().count())
+            .map(str::to_string)
     };
     // Row by row first, so a heading above ("学士学位证书") isn't joined to the name; then across rows, for a
     // sentence that wraps inside it.
@@ -2777,6 +2798,15 @@ mod tests {
             ("Bachelor of Business and Commerce", &[("qualification", "Bachelor of Business and Commerce")]),
             // A one-word title isn't joined to the holder's name below it.
             ("PhD\nJANE SMITH", &[("qualification", "PhD")]),
+            ("DOCTOR\nOF PHILOSOPHY", &[("qualification", "DOCTOR OF PHILOSOPHY")]),
+            (
+                "Master of Arts in Teaching English for Speakers of Other Languages",
+                &[
+                    ("field_of_study", "Teaching English for Speakers of Other Languages"),
+                    ("qualification", "Master of Arts"),
+                ],
+            ),
+            ("北京大学医学院\n学士学位证书", &[("institution", "北京大学医学院"), ("qualification", "学士学位")]),
             (
                 "Bachelor of Arts   Major: History",
                 &[("field_of_study", "History"), ("qualification", "Bachelor of Arts")],
