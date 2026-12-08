@@ -78,9 +78,10 @@ struct DocumentCard: View {
                     .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
                     .multilineTextAlignment(.leading)
                 if let detail {
+                    // Wraps in full: a cut-off line could hide the one value that tells two cards apart.
                     Text(detail)
                         .font(.subheadline.weight(.medium))
-                        .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+                        .fixedSize(horizontal: false, vertical: true)
                         .multilineTextAlignment(.leading)
                         .opacity(0.92)
                 }
