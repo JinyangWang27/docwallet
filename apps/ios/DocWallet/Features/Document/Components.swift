@@ -107,7 +107,7 @@ struct DocumentCard: View {
                 let value = field.plainValue?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty
             else { return nil }
             if FieldKind(rawValue: field.kindRaw) == .country,
-                let name = Locale.current.localizedString(forRegionCode: value)
+                let name = LanguageNames.appLocale.localizedString(forRegionCode: value)
             {
                 return name
             }
