@@ -102,6 +102,7 @@ pub struct DocumentTemplate {
     /// Keys of the public fields whose values tell two documents of this type apart on their wallet card
     /// ("Bachelor of Engineering · University of Example"), in order. Empty when the holder and the expiry
     /// already do.
+    #[serde(default)]
     pub card_keys: Vec<String>,
 }
 
@@ -162,7 +163,8 @@ impl DocumentType {
     fn card_keys(self) -> &'static [&'static str] {
         use DocumentType::*;
         match self {
-            Degree => &["qualification", "institution"],
+            // Two degrees from one school may differ only by their subject.
+            Degree => &["qualification", "field_of_study", "institution"],
             ProfessionalLicence => &["profession", "issuing_authority"],
             PoliceClearance => &["issuing_country"],
             Visa => &["visa_type", "issuing_country"],
@@ -557,8 +559,13 @@ mod tests {
         }
         assert_eq!(
             template(DocumentType::Degree).card_keys,
-            ["qualification", "institution"]
+            ["qualification", "field_of_study", "institution"]
         );
+        // A template serialized before card keys existed still loads, without them.
+        let mut old = serde_json::to_value(template(DocumentType::Degree)).unwrap();
+        old.as_object_mut().unwrap().remove("card_keys");
+        let loaded: DocumentTemplate = serde_json::from_value(old).unwrap();
+        assert!(loaded.card_keys.is_empty());
         assert!(template(DocumentType::Passport).card_keys.is_empty());
     }
 

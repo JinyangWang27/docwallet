@@ -56,6 +56,14 @@ final class WalletStoreTests: XCTestCase {
         protected.fields[i].isProtected = true
         XCTAssertEqual(DocumentCard(document: try store.save(protected)).detail, "Master of Science")
 
+        // Two degrees from one school differ by their subject.
+        let major = DocumentDraft(type: .degree, holderID: holder.id, defaultReminderDays: nil)
+        major.set("qualification", "Bachelor of Arts")
+        major.set("field_of_study", "History")
+        major.set("institution", "University of Example")
+        XCTAssertEqual(
+            DocumentCard(document: try store.save(major)).detail, "Bachelor of Arts · History · University of Example")
+
         // Nothing to add: no detail line, and a passport has none.
         let empty = DocumentDraft(type: .degree, holderID: holder.id, defaultReminderDays: nil)
         XCTAssertNil(DocumentCard(document: try store.save(empty)).detail)
