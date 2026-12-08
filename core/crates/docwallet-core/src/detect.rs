@@ -76,15 +76,24 @@ const KEYWORDS: [(DocumentType, &[&str]); 11] = [
     (
         DocumentType::Degree,
         &[
-            "bachelor of",
-            "bachelor's degree",
-            "bachelors degree",
-            "bachelor degree",
+            "bachelor",
+            "bachelors",
+            "bachelor's",
+            "baccalaureate",
             "master of",
+            "master in",
             "master's degree",
             "masters degree",
+            "master's in",
+            "masters in",
+            "master's of",
+            "masters of",
             "doctor of",
+            "doctor in",
             "doctorate",
+            "ph.d",
+            "phd",
+            "academic degree",
             "diploma",
             "degree certificate",
             "graduation certificate",
@@ -93,6 +102,8 @@ const KEYWORDS: [(DocumentType, &[&str]); 11] = [
             "博士",
             "毕业证书",
             "学位证书",
+            "学历证书",
+            "学位",
             "بكالوريوس",
             "ماجستير",
             "دكتوراه",
@@ -261,10 +272,18 @@ pub fn detect_document_type(ocr_text: &str, today: Date) -> Option<TypeDetection
         let words = keywords(document_type);
         let whole_word = WHOLE_WORD_TYPES.contains(&document_type);
         folded.iter().enumerate().find_map(|(i, line)| {
+            // A title in large type may wrap ("MASTER" above "OF SCIENCE"): a certificate's words may run on
+            // into the next row, as long as they start in this one.
+            let joined = folded
+                .get(i + 1)
+                .filter(|_| whole_word)
+                .map(|next| format!("{line} {next}"));
             words
                 .iter()
                 .filter_map(|w| {
-                    if whole_word {
+                    if let Some(joined) = &joined {
+                        word_positions(joined, w).find(|&p| p < line.len())
+                    } else if whole_word {
                         word_positions(line, w).next()
                     } else {
                         label_positions(line, w).next()
@@ -353,7 +372,7 @@ fn keywords(document_type: DocumentType) -> &'static [&'static str] {
 }
 
 /// Positions where `word` occurs in `line` as a whole word: no letter or digit directly before or after it.
-fn word_positions<'a>(line: &'a str, word: &'a str) -> impl Iterator<Item = usize> + 'a {
+pub(crate) fn word_positions<'a>(line: &'a str, word: &'a str) -> impl Iterator<Item = usize> + 'a {
     line.match_indices(word).map(|(p, _)| p).filter(move |&p| {
         let before = line[..p].chars().next_back();
         let after = line[p + word.len()..].chars().next();
@@ -548,6 +567,22 @@ mod tests {
             ("Doctor of Philosophy", DocumentType::Degree),
             ("HIGHER NATIONAL DIPLOMA", DocumentType::Degree),
             ("Bachelor's Degree in Nursing", DocumentType::Degree),
+            ("Bachelor’s Degree in Nursing", DocumentType::Degree),
+            ("BACHELOR IN BUSINESS ADMINISTRATION", DocumentType::Degree),
+            ("Master in Management", DocumentType::Degree),
+            ("Master's Degree in Finance", DocumentType::Degree),
+            ("MASTERS IN EDUCATION", DocumentType::Degree),
+            ("PhD in Physics", DocumentType::Degree),
+            ("Ph.D.", DocumentType::Degree),
+            // A title in large type wraps onto the next row.
+            ("MASTER\nOF SCIENCE", DocumentType::Degree),
+            (
+                "UNIVERSITY OF EXAMPLE\nDOCTOR\nOF PHILOSOPHY",
+                DocumentType::Degree,
+            ),
+            ("工学学士学位", DocumentType::Degree),
+            ("授予硕士学位", DocumentType::Degree),
+            ("学位", DocumentType::Degree),
             ("学士学位证书", DocumentType::Degree),
             ("硕士", DocumentType::Degree),
             ("博士学位", DocumentType::Degree),
@@ -687,6 +722,20 @@ mod tests {
             Some((DocumentType::BankCard, true))
         );
         assert_eq!(detect("Postmaster of the village").map(|d| d.0), None);
+        assert_eq!(detect("Headmaster\nof the school").map(|d| d.0), None);
+        // A licence to practise isn't a master's degree.
+        assert_eq!(
+            detect("Master’s Licence to Practise").map(|d| d.0),
+            Some(DocumentType::ProfessionalLicence)
+        );
+        // "Degree of" alone names no qualification.
+        assert_eq!(detect("Degree of disability: 60%").map(|d| d.0), None);
+        // A wrapped title only counts when it starts in its own row: a passport's title isn't joined to a
+        // degree named below it.
+        assert_eq!(
+            detect("PASSPORT\nBachelor of Engineering").map(|d| d.0),
+            Some(DocumentType::Passport)
+        );
         // A driving licence isn't a licence to practise, nor an identity card a degree.
         assert_eq!(
             detect("DRIVING LICENCE\nCategories B").map(|d| d.0),
