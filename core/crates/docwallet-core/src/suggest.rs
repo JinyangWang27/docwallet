@@ -110,6 +110,9 @@ pub fn suggest_fields(document_type: DocumentType, ocr_text: &str, today: Date) 
     ) {
         push_certificate_fields(document_type, ocr_text, &mut push);
     }
+    if document_type == DocumentType::Degree {
+        push_degree_fields(ocr_text, &mut push);
+    }
     if has("iban") {
         if let Some(iban) = find_iban(ocr_text) {
             push("iban", iban, true);
@@ -925,6 +928,292 @@ fn push_certificate_fields(
         push("certificate_number", number.clone(), false);
         push("document_number", number, false);
     }
+}
+
+/// Words that start a degree's name, folded, matched as whole words. Arabic names take the article ("ال").
+const DEGREE_NAME_STARTS: &[&str] = &[
+    "bachelor",
+    "bachelors",
+    "bachelor's",
+    "baccalaureate",
+    "master",
+    "masters",
+    "master's",
+    "doctor of",
+    "doctor in",
+    "doctorate",
+    "ph.d",
+    "phd",
+    "licentiate",
+    "associate of",
+    "associate degree",
+    "higher national diploma",
+    "postgraduate diploma",
+    "graduate diploma",
+    "advanced diploma",
+    "diploma in",
+    "diploma of",
+    "بكالوريوس",
+    "ماجستير",
+    "دكتوراه",
+    "دبلوم",
+];
+
+/// Words that end a degree's name inside a sentence ("Bachelor of Science on 30 June 2019", "… from the
+/// University of Example").
+const DEGREE_NAME_ENDS: &[&str] = &[
+    "on",
+    "having",
+    "at",
+    "from",
+    "for",
+    "awarded",
+    "conferred",
+    "upon",
+    "to",
+    "by",
+    "who",
+    "which",
+    "this",
+    "has",
+    "have",
+    "and",
+];
+
+/// Words that name a school, folded and matched as whole words.
+const INSTITUTION_WORDS: &[&str] = &[
+    "university",
+    "college",
+    "institute",
+    "polytechnic",
+    "academy",
+    "school of",
+    "universite",
+    "universitat",
+    "universidad",
+    "universita",
+    "universiteit",
+    "hochschule",
+    "جامعة",
+    "كلية",
+    "معهد",
+];
+
+/// Labels of a degree's subject, folded.
+const FIELD_OF_STUDY_LABELS: &[&str] = &[
+    "field of study",
+    "majoring in",
+    "major in",
+    "major",
+    "specialisation",
+    "specialization",
+    "discipline",
+];
+
+/// The broad disciplines of Chinese degrees, printed before 学士, 硕士 or 博士 ("工学学士学位").
+const CN_DISCIPLINES: &[&str] = &[
+    "哲学",
+    "经济学",
+    "法学",
+    "教育学",
+    "文学",
+    "历史学",
+    "理学",
+    "工学",
+    "农学",
+    "医学",
+    "军事学",
+    "管理学",
+    "艺术学",
+    "交叉学科",
+];
+
+/// A degree's name, subject and school: "Bachelor of Science in Computer Science" is the qualification
+/// "Bachelor of Science" in "Computer Science"; "授予工学学士学位" the qualification 工学学士学位.
+fn push_degree_fields(text: &str, push: &mut impl FnMut(&str, String, bool)) {
+    let (qualification, field) = find_degree_name(text).or_else(|| find_cn_degree(text)).unzip();
+    if let Some(qualification) = qualification {
+        push("qualification", qualification, false);
+    }
+    if let Some(field) = field.flatten().or_else(|| find_field_of_study(text)) {
+        push("field_of_study", field, false);
+    }
+    if let Some(institution) = find_institution(text) {
+        push("institution", institution, false);
+    }
+}
+
+/// `s` up to the first of `stops` (folded, whole words) or digit, without trailing punctuation.
+fn cut_phrase(s: &str, stops: &[&str]) -> String {
+    let folded = fold_label_text(s);
+    let mut end = stops
+        .iter()
+        .filter_map(|w| crate::detect::word_positions(&folded, w).next())
+        .chain(field_label_starts(&folded).into_iter().filter(|&p| p > 0))
+        .chain(folded.find(|c: char| c.is_ascii_digit() || matches!(c, ',' | ';' | '，' | '、' | '。' | '،')))
+        .min()
+        .unwrap_or(folded.len());
+    end = unfolded_offset(s, &folded, end);
+    s[..end]
+        .trim()
+        .trim_end_matches(['.', ':', '-', '/', '：'])
+        .trim()
+        .to_string()
+}
+
+/// A degree's name in Latin or Arabic script, with the subject after "in" ("في"), if any.
+fn find_degree_name(text: &str) -> Option<(String, Option<String>)> {
+    let lines: Vec<&str> = text.lines().collect();
+    lines.iter().enumerate().find_map(|(i, line)| {
+        let folded = fold_label_text(line);
+        let start = DEGREE_NAME_STARTS
+            .iter()
+            .filter_map(|w| crate::detect::word_positions(&folded, w).next())
+            .min()?;
+        let mut rest = line[unfolded_offset(line, &folded, start)..].trim().to_string();
+        // A title in large type wraps: "MASTER" above "OF SCIENCE", "Bachelor of" above "Arts".
+        let rest_folded = fold_label_text(&rest);
+        let words = rest_folded.split_whitespace().count();
+        let wraps = words == 1 || rest_folded.ends_with(" of") || rest_folded.ends_with(" in");
+        if let Some(next) = lines.get(i + 1).filter(|_| wraps) {
+            rest = format!("{rest} {}", next.trim());
+        }
+        let name = cut_phrase(&rest, DEGREE_NAME_ENDS);
+        let folded_name = fold_label_text(&name);
+        // The subject follows "in" (or Arabic "في"); a name printed alone has none.
+        let split = [" in ", " في "]
+            .iter()
+            .filter_map(|sep| folded_name.find(sep).map(|p| (p, sep.len())))
+            .min();
+        let (qualification, field) = match split {
+            Some((p, len)) => {
+                let at = unfolded_offset(&name, &folded_name, p);
+                let after = unfolded_offset(&name, &folded_name, p + len);
+                let field = name[after..].trim().to_string();
+                (
+                    name[..at].trim().to_string(),
+                    (!field.is_empty()).then_some(field),
+                )
+            }
+            None => (name, None),
+        };
+        // A sentence isn't a degree's name.
+        let n = qualification.split_whitespace().count();
+        (n > 0 && n <= 8 && qualification.chars().count() <= 80).then_some((qualification, field))
+    })
+}
+
+/// A Chinese degree: the one awarded ("授予工学学士学位"), else the first named, with its discipline when
+/// one is printed before it ("工学学士学位"). The subject is read from "…专业".
+fn find_cn_degree(text: &str) -> Option<(String, Option<String>)> {
+    let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    let levels = ["学士", "硕士", "博士"];
+    let first_level = |s: &str| levels.iter().filter_map(|l| s.find(l).map(|p| (p, *l))).min();
+    // After 授予, what precedes the level is its discipline ("工学", "工商管理").
+    let awarded = compact.match_indices("授予").find_map(|(p, w)| {
+        let after = &compact[p + w.len()..];
+        let (at, level) = first_level(after)?;
+        let discipline = &after[..at];
+        (discipline.chars().count() <= 8 && discipline.chars().all(is_han))
+            .then(|| format!("{discipline}{level}"))
+    });
+    let degree = awarded.or_else(|| {
+        let (at, level) = first_level(&compact)?;
+        let before = &compact[..at];
+        let discipline = CN_DISCIPLINES
+            .iter()
+            .find(|d| before.ends_with(*d))
+            .copied()
+            .unwrap_or("");
+        Some(format!("{discipline}{level}"))
+    })?;
+    Some((format!("{degree}学位"), find_cn_field_of_study(text)))
+}
+
+/// Chinese characters before `end` in `s`, back to a boundary: punctuation, a digit, or one of `stops`.
+fn cn_run_before<'a>(s: &'a str, end: usize, stops: &[&str]) -> &'a str {
+    let head = &s[..end];
+    let mut start = head
+        .char_indices()
+        .rev()
+        .find(|&(_, c)| !is_han(c))
+        .map_or(0, |(i, c)| i + c.len_utf8());
+    for stop in stops {
+        if let Some(p) = head[start..].rfind(stop) {
+            start = start.max(start + p + stop.len());
+        }
+    }
+    &head[start..]
+}
+
+/// The subject on a Chinese certificate: after "专业：", or before "专业" ("在北京大学物理学专业"). A label's value ends with its row; a sentence may wrap, so the rest is read with rows joined.
+fn find_cn_field_of_study(text: &str) -> Option<String> {
+    let labelled = text.lines().find_map(|line| {
+        let row: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+        let (p, w) = ["专业：", "专业:"]
+            .iter()
+            .find_map(|w| row.find(w).map(|p| (p, *w)))?;
+        let after = &row[p + w.len()..];
+        let end = after.find(|c: char| !is_han(c)).unwrap_or(after.len());
+        let field = &after[..end];
+        Some((field.chars().count() >= 2).then(|| field.to_string()))
+    });
+    if let Some(field) = labelled {
+        return field;
+    }
+    let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    let compact = compact.as_str();
+    let p = compact.find("专业")?;
+    let field = cn_run_before(compact, p, &["在", "大学", "学院", "于"]);
+    (2..=20)
+        .contains(&field.chars().count())
+        .then(|| field.to_string())
+}
+
+/// The subject after a label ("Major: Computer Science"), when the degree's name doesn't hold it.
+fn find_field_of_study(text: &str) -> Option<String> {
+    text.lines().find_map(|line| {
+        let folded = fold_label_text(line);
+        let (p, len) = FIELD_OF_STUDY_LABELS.iter().find_map(|l| {
+            crate::detect::word_positions(&folded, l)
+                .next()
+                .map(|p| (p, l.len()))
+        })?;
+        let after = unfolded_offset(line, &folded, p + len);
+        let field = cut_phrase(
+            line[after..].trim_start_matches([':', '：', ' ']),
+            DEGREE_NAME_ENDS,
+        );
+        let n = field.split_whitespace().count();
+        (n > 0 && n <= 8).then_some(field)
+    })
+}
+
+/// The school: a short row naming a university, college or institute ("UNIVERSITY OF EXAMPLE"), or on a
+/// Chinese certificate the name ending in 大学 or 学院.
+fn find_institution(text: &str) -> Option<String> {
+    let latin = text.lines().find_map(|line| {
+        let folded = fold_label_text(line);
+        let named = INSTITUTION_WORDS
+            .iter()
+            .any(|w| crate::detect::word_positions(&folded, w).next().is_some());
+        let degree = DEGREE_NAME_STARTS
+            .iter()
+            .any(|w| crate::detect::word_positions(&folded, w).next().is_some());
+        let name = line.trim().trim_end_matches(['.', ',', ':']);
+        let n = name.split_whitespace().count();
+        (named && !degree && n <= 8 && !name.contains(|c: char| c.is_ascii_digit())).then(|| name.to_string())
+    });
+    latin.or_else(|| {
+        let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        ["大学", "学院"].iter().find_map(|w| {
+            compact.match_indices(w).find_map(|(p, _)| {
+                let end = p + w.len();
+                let name = cn_run_before(&compact, end, &["在", "于", "授予"]);
+                (3..=20).contains(&name.chars().count()).then(|| name.to_string())
+            })
+        })
+    })
 }
 
 /// A certificate's number, unless it is the holder's identity number: a valid Chinese resident ID number or
@@ -2262,9 +2551,11 @@ mod tests {
     #[test]
     fn certificate_numbers_and_dates() {
         let today = Date::new(2026, 6, 1).unwrap();
+        // Numbers and dates only: `degree_names_subjects_and_schools` covers the rest.
         let got = |t: DocumentType, text: &str| -> Vec<(String, String)> {
             let mut v: Vec<(String, String)> = suggest_fields(t, text, today)
                 .into_iter()
+                .filter(|s| !["qualification", "field_of_study", "institution"].contains(&s.key.as_str()))
                 .map(|s| (s.key, s.value))
                 .collect();
             v.sort();
@@ -2380,5 +2671,94 @@ mod tests {
         assert_eq!(got(DocumentType::Degree, side_by_side), pairs(&[]));
         let numbers = "POLICE CLEARANCE\nPassport No.    Reference No.\nE12345678    PCC/2026/778812";
         assert_eq!(got(DocumentType::PoliceClearance, numbers), pairs(&[]));
+    }
+
+    #[test]
+    fn degree_names_subjects_and_schools() {
+        let got = |text: &str| -> Vec<(String, String)> {
+            let mut v: Vec<(String, String)> = suggest_fields(DocumentType::Degree, text, today())
+                .into_iter()
+                .filter(|s| ["qualification", "field_of_study", "institution"].contains(&s.key.as_str()))
+                .map(|s| (s.key, s.value))
+                .collect();
+            v.sort();
+            v
+        };
+        let pairs = |v: &[(&str, &str)]| -> Vec<(String, String)> {
+            let mut v: Vec<(String, String)> =
+                v.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            v.sort();
+            v
+        };
+        let cases: &[(&str, &[(&str, &str)])] = &[
+            (
+                "UNIVERSITY OF EXAMPLE\nBachelor of Engineering\nDate of award: 30 June 2019",
+                &[
+                    ("institution", "UNIVERSITY OF EXAMPLE"),
+                    ("qualification", "Bachelor of Engineering"),
+                ],
+            ),
+            (
+                "The University of Example\nhas conferred upon\nJANE SMITH\nthe degree of\n\
+                 Bachelor of Science in Computer Science\nwith First Class Honours",
+                &[
+                    ("field_of_study", "Computer Science"),
+                    ("institution", "The University of Example"),
+                    ("qualification", "Bachelor of Science"),
+                ],
+            ),
+            (
+                "Master’s Degree in Finance",
+                &[("field_of_study", "Finance"), ("qualification", "Master’s Degree")],
+            ),
+            (
+                "MASTER IN MANAGEMENT\nESCP Business School",
+                &[("field_of_study", "MANAGEMENT"), ("qualification", "MASTER")],
+            ),
+            // A wrapped title.
+            (
+                "MASTER\nOF BUSINESS ADMINISTRATION",
+                &[("qualification", "MASTER OF BUSINESS ADMINISTRATION")],
+            ),
+            // A name inside a sentence ends where the sentence goes on.
+            (
+                "awarded the degree of Doctor of Philosophy on 12 May 2021",
+                &[("qualification", "Doctor of Philosophy")],
+            ),
+            (
+                "Bachelor of Arts\nMajor: History",
+                &[("field_of_study", "History"), ("qualification", "Bachelor of Arts")],
+            ),
+            (
+                "学士学位证书\n张三，男，1990年1月1日生。在北京大学计算机科学与技术专业完成了本科学习计划，\n\
+                 业已毕业。经审核符合《中华人民共和国学位条例》的规定，授予工学学士学位。",
+                &[
+                    ("field_of_study", "计算机科学与技术"),
+                    ("institution", "北京大学"),
+                    ("qualification", "工学学士学位"),
+                ],
+            ),
+            ("硕士学位证书\n授予 工商管理 硕士 学位", &[("qualification", "工商管理硕士学位")]),
+            ("学士学位证书", &[("qualification", "学士学位")]),
+            (
+                "清华大学\n专业：物理学\n理学博士",
+                &[
+                    ("field_of_study", "物理学"),
+                    ("institution", "清华大学"),
+                    ("qualification", "理学博士学位"),
+                ],
+            ),
+            (
+                "جامعة الإمارات العربية المتحدة\nدرجة البكالوريوس في الهندسة",
+                &[
+                    ("field_of_study", "الهندسة"),
+                    ("institution", "جامعة الإمارات العربية المتحدة"),
+                    ("qualification", "بكالوريوس"),
+                ],
+            ),
+        ];
+        for (text, expected) in cases {
+            assert_eq!(got(text), pairs(expected), "{text}");
+        }
     }
 }
