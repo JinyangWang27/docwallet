@@ -72,10 +72,20 @@ struct DocumentCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: style == .header ? 14 : 10) {
             topRow
-            Text(document.title)
-                .font(style == .header ? .title2.bold() : .title3.bold())
-                .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
-                .multilineTextAlignment(.leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(document.title)
+                    .font(style == .header ? .title2.bold() : .title3.bold())
+                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+                    .multilineTextAlignment(.leading)
+                if let detail {
+                    // Wraps in full: a cut-off line could hide the one value that tells two cards apart.
+                    Text(detail)
+                        .font(.subheadline.weight(.medium))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .multilineTextAlignment(.leading)
+                        .opacity(0.92)
+                }
+            }
             bottomRow
         }
         .foregroundStyle(.white)
@@ -86,6 +96,26 @@ struct DocumentCard: View {
         .shadow(color: colors.bottom.opacity(0.25), radius: 8, y: 4)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(accessibilityText))
+    }
+
+    /// The values that tell documents of one type apart ("Bachelor of Engineering · University of Example"),
+    /// from the fields the core names for the card. Unprotected values only: a field the user protected stays
+    /// off the card.
+    var detail: String? {
+        let values = document.type.template.cardKeys.compactMap { key -> String? in
+            guard let field = document.fields.first(where: { $0.key == key }), !field.isProtected,
+                let value = field.plainValue?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty
+            else { return nil }
+            if FieldKind(rawValue: field.kindRaw) == .country,
+                let name = LanguageNames.appLocale.localizedString(forRegionCode: value)
+            {
+                return name
+            }
+            return value
+        }
+        // A value the title already shows isn't repeated.
+        let shown = values.filter { $0.localizedCaseInsensitiveCompare(document.title) != .orderedSame }
+        return shown.isEmpty ? nil : shown.joined(separator: " · ")
     }
 
     private var topRow: some View {
@@ -143,6 +173,7 @@ struct DocumentCard: View {
 
     private var accessibilityText: String {
         var parts = [document.title]
+        if let detail { parts.append(detail) }
         if showsTypeName { parts.append(document.type.localizedName) }
         if showsHolder { parts.append(document.holderName) }
         if let expiry = document.expiryDate { parts.append(String(localized: "Expires \(ISODay.display(expiry))")) }

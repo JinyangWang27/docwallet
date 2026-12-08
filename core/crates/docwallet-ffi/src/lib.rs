@@ -92,6 +92,7 @@ pub struct DocumentTemplate {
     pub fields: Vec<FieldDefinition>,
     pub issue_date_key: Option<String>,
     pub expiry_date_key: Option<String>,
+    pub card_keys: Vec<String>,
 }
 
 #[uniffi::remote(Enum)]

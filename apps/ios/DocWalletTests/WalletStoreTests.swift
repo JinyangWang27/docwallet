@@ -36,6 +36,41 @@ final class WalletStoreTests: XCTestCase {
 
     private func field(_ doc: WalletDocument, _ key: String) -> DocumentField? { doc.fields.first { $0.key == key } }
 
+    // MARK: Cards
+
+    /// Degrees of one holder are told apart on their cards by qualification and school, never by a value the
+    /// user protected.
+    func testCardDetailShowsUnprotectedValuesThatTellDocumentsApart() throws {
+        let holder = try store.createHolder(name: "Sam Sample")
+        let draft = DocumentDraft(type: .degree, holderID: holder.id, defaultReminderDays: nil)
+        draft.set("qualification", "Bachelor of Engineering")
+        draft.set("institution", "University of Example")
+        let degree = try store.save(draft)
+        XCTAssertEqual(
+            DocumentCard(document: degree).detail, "Bachelor of Engineering · University of Example")
+
+        let protected = DocumentDraft(type: .degree, holderID: holder.id, defaultReminderDays: nil)
+        protected.set("qualification", "Master of Science")
+        protected.set("institution", "Example Institute")
+        let i = try XCTUnwrap(protected.fields.firstIndex { $0.key == "institution" })
+        protected.fields[i].isProtected = true
+        XCTAssertEqual(DocumentCard(document: try store.save(protected)).detail, "Master of Science")
+
+        // Two degrees from one school differ by their subject.
+        let major = DocumentDraft(type: .degree, holderID: holder.id, defaultReminderDays: nil)
+        major.set("qualification", "Bachelor of Arts")
+        major.set("field_of_study", "History")
+        major.set("institution", "University of Example")
+        XCTAssertEqual(
+            DocumentCard(document: try store.save(major)).detail, "Bachelor of Arts · History · University of Example")
+
+        // Nothing to add: no detail line, and a passport has none.
+        let empty = DocumentDraft(type: .degree, holderID: holder.id, defaultReminderDays: nil)
+        XCTAssertNil(DocumentCard(document: try store.save(empty)).detail)
+        let (_, passport) = try savePassport(withAttachment: false)
+        XCTAssertNil(DocumentCard(document: passport).detail)
+    }
+
     // MARK: CRUD and persistence
 
     func testCreatePersistsAcrossRelaunch() throws {
