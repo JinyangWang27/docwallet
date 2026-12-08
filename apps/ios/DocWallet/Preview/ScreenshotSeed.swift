@@ -65,7 +65,7 @@
             }
             if ProcessInfo.processInfo.arguments.contains("-seedNewTypes") { try addNewTypes() }
 
-            /// A degree, a police clearance and a professional licence, for screenshots of those types only (the
+            /// Two degrees, a police clearance and a professional licence, for screenshots of those types only (the
             /// App Store set leaves them out).
             func addNewTypes() throws {
                 try add(.degree, emma, [
@@ -73,6 +73,12 @@
                     "field_of_study": zh ? "计算机科学与技术" : "Computer Science",
                     "institution": zh ? "示例大学" : "University of Example", "issuing_country": country,
                     "issue_date": "2010-06-30", "certificate_number": "UOE-2010-04512",
+                ])
+                // A second degree, so the cards show what tells them apart.
+                try add(.degree, emma, [
+                    "qualification": zh ? "工商管理硕士" : "Master of Business Administration",
+                    "institution": zh ? "示例商学院" : "Example Business School", "issuing_country": country,
+                    "issue_date": "2015-07-15", "certificate_number": "EBS-2015-00871",
                 ])
                 try add(.policeClearance, emma, reminder: true, [
                     "issuing_authority": zh ? "示例市公安局" : "Example Police Records Office", "issuing_country": country,

@@ -99,6 +99,10 @@ pub struct DocumentTemplate {
     pub issue_date_key: Option<String>,
     /// Key of the field that carries the expiry date, if any.
     pub expiry_date_key: Option<String>,
+    /// Keys of the public fields whose values tell two documents of this type apart on their wallet card
+    /// ("Bachelor of Engineering · University of Example"), in order. Empty when the holder and the expiry
+    /// already do.
+    pub card_keys: Vec<String>,
 }
 
 impl DocumentType {
@@ -150,6 +154,22 @@ impl DocumentType {
             // short-lived certificate is added.
             BankCard | InsuranceCard | PoliceClearance | Other => Some(30),
             BirthCertificate | MarriageCertificate | Degree => None,
+        }
+    }
+
+    /// Keys of the fields shown on the document's card below its title. Only public fields: the card is shown
+    /// in lists, search results and the app switcher's snapshot.
+    fn card_keys(self) -> &'static [&'static str] {
+        use DocumentType::*;
+        match self {
+            Degree => &["qualification", "institution"],
+            ProfessionalLicence => &["profession", "issuing_authority"],
+            PoliceClearance => &["issuing_country"],
+            Visa => &["visa_type", "issuing_country"],
+            BankCard => &["bank_name"],
+            InsuranceCard => &["insurer"],
+            Passport | NationalId | ResidencePermit | DrivingLicence | BirthCertificate
+            | MarriageCertificate | Other => &[],
         }
     }
 
@@ -439,6 +459,7 @@ pub fn template(document_type: DocumentType) -> DocumentTemplate {
         fields,
         issue_date_key: issue_key.map(Into::into),
         expiry_date_key: expiry_key.map(Into::into),
+        card_keys: document_type.card_keys().iter().map(|k| k.to_string()).collect(),
     }
 }
 
@@ -519,6 +540,26 @@ mod tests {
             DocumentCategory::Education
         );
         assert_eq!(DocumentType::PoliceClearance.category(), DocumentCategory::Civil);
+    }
+
+    #[test]
+    fn card_keys_are_public_fields_of_the_template() {
+        for t in DocumentType::ALL {
+            let tpl = template(t);
+            for key in &tpl.card_keys {
+                let field = tpl.fields.iter().find(|f| &f.key == key);
+                assert_eq!(
+                    field.map(|f| f.sensitivity),
+                    Some(Sensitivity::Public),
+                    "{t:?} {key}"
+                );
+            }
+        }
+        assert_eq!(
+            template(DocumentType::Degree).card_keys,
+            ["qualification", "institution"]
+        );
+        assert!(template(DocumentType::Passport).card_keys.is_empty());
     }
 
     #[test]
