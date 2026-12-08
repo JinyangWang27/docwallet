@@ -977,7 +977,6 @@ const DEGREE_NAME_ENDS: &[&str] = &[
     "this",
     "has",
     "have",
-    "and",
 ];
 
 /// Words that name a school, folded and matched as whole words.
@@ -1035,7 +1034,12 @@ fn push_degree_fields(text: &str, push: &mut impl FnMut(&str, String, bool)) {
     if let Some(qualification) = qualification {
         push("qualification", qualification, false);
     }
-    if let Some(field) = field.flatten().or_else(|| find_field_of_study(text)) {
+    // A bilingual certificate may name the degree in English and print the subject in Chinese.
+    let field = field
+        .flatten()
+        .or_else(|| find_field_of_study(text))
+        .or_else(|| find_cn_field_of_study(text));
+    if let Some(field) = field {
         push("field_of_study", field, false);
     }
     if let Some(institution) = find_institution(text) {
@@ -1074,11 +1078,22 @@ fn find_degree_name(text: &str) -> Option<(String, Option<String>)> {
         // A title in large type wraps: "MASTER" above "OF SCIENCE", "Bachelor of" above "Arts".
         let rest_folded = fold_label_text(&rest);
         let words = rest_folded.split_whitespace().count();
-        let wraps = words == 1 || rest_folded.ends_with(" of") || rest_folded.ends_with(" in");
+        // Only a row that carries the title on is joined: "PhD" above the holder's name stays "PhD".
+        let next = lines.get(i + 1).map(|n| fold_label_text(n.trim()));
+        let continues = next
+            .as_deref()
+            .is_some_and(|n| n.starts_with("of ") || n.starts_with("in "));
+        let wraps = (words == 1 && continues) || rest_folded.ends_with(" of") || rest_folded.ends_with(" in");
         if let Some(next) = lines.get(i + 1).filter(|_| wraps) {
             rest = format!("{rest} {}", next.trim());
         }
-        let name = cut_phrase(&rest, DEGREE_NAME_ENDS);
+        // A subject label on the row ("Bachelor of Arts   Major: History") ends the name.
+        let stops: Vec<&str> = DEGREE_NAME_ENDS
+            .iter()
+            .chain(FIELD_OF_STUDY_LABELS)
+            .copied()
+            .collect();
+        let name = cut_phrase(&rest, &stops);
         let folded_name = fold_label_text(&name);
         // The subject follows "in" (or Arabic "في"); a name printed alone has none.
         let split = [" in ", " في "]
@@ -1204,8 +1219,8 @@ fn find_institution(text: &str) -> Option<String> {
         let n = name.split_whitespace().count();
         (named && !degree && n <= 8 && !name.contains(|c: char| c.is_ascii_digit())).then(|| name.to_string())
     });
-    latin.or_else(|| {
-        let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    let cn_school = |s: &str| -> Option<String> {
+        let compact: String = s.chars().filter(|c| !c.is_whitespace()).collect();
         ["大学", "学院"].iter().find_map(|w| {
             compact.match_indices(w).find_map(|(p, _)| {
                 let end = p + w.len();
@@ -1213,7 +1228,12 @@ fn find_institution(text: &str) -> Option<String> {
                 (3..=20).contains(&name.chars().count()).then(|| name.to_string())
             })
         })
-    })
+    };
+    // Row by row first, so a heading above ("学士学位证书") isn't joined to the name; then across rows, for a
+    // sentence that wraps inside it.
+    latin
+        .or_else(|| text.lines().find_map(cn_school))
+        .or_else(|| cn_school(text))
 }
 
 /// A certificate's number, unless it is the holder's identity number: a valid Chinese resident ID number or
@@ -2740,6 +2760,27 @@ mod tests {
             ),
             ("硕士学位证书\n授予 工商管理 硕士 学位", &[("qualification", "工商管理硕士学位")]),
             ("学士学位证书", &[("qualification", "学士学位")]),
+            (
+                "学士学位证书\n清华大学",
+                &[("institution", "清华大学"), ("qualification", "学士学位")],
+            ),
+            // A bilingual certificate: the subject in Chinese.
+            (
+                "Bachelor of Engineering\n专业：计算机科学",
+                &[("field_of_study", "计算机科学"), ("qualification", "Bachelor of Engineering")],
+            ),
+            // "and" belongs to names and subjects.
+            (
+                "Bachelor of Arts in History and Politics",
+                &[("field_of_study", "History and Politics"), ("qualification", "Bachelor of Arts")],
+            ),
+            ("Bachelor of Business and Commerce", &[("qualification", "Bachelor of Business and Commerce")]),
+            // A one-word title isn't joined to the holder's name below it.
+            ("PhD\nJANE SMITH", &[("qualification", "PhD")]),
+            (
+                "Bachelor of Arts   Major: History",
+                &[("field_of_study", "History"), ("qualification", "Bachelor of Arts")],
+            ),
             (
                 "清华大学\n专业：物理学\n理学博士",
                 &[

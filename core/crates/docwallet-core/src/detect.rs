@@ -89,7 +89,6 @@ const KEYWORDS: [(DocumentType, &[&str]); 11] = [
             "doctorate",
             "ph.d",
             "phd",
-            "degree of",
             "academic degree",
             "diploma",
             "degree certificate",
@@ -569,7 +568,6 @@ mod tests {
             ("Master in Management", DocumentType::Degree),
             ("Master's Degree in Finance", DocumentType::Degree),
             ("MASTERS IN EDUCATION", DocumentType::Degree),
-            ("has conferred the degree of", DocumentType::Degree),
             ("PhD in Physics", DocumentType::Degree),
             ("Ph.D.", DocumentType::Degree),
             // A title in large type wraps onto the next row.
@@ -721,6 +719,8 @@ mod tests {
         );
         assert_eq!(detect("Postmaster of the village").map(|d| d.0), None);
         assert_eq!(detect("Headmaster\nof the school").map(|d| d.0), None);
+        // "Degree of" alone names no qualification.
+        assert_eq!(detect("Degree of disability: 60%").map(|d| d.0), None);
         // A wrapped title only counts when it starts in its own row: a passport's title isn't joined to a
         // degree named below it.
         assert_eq!(
