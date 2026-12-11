@@ -9,13 +9,14 @@ It has no account, no backend, no analytics and no network use.
 Document semantics (templates, validation, MRZ, expiry) come from the Rust core in [`core/`](../../core)
 through UniFFI.
 
-**Status: v0.1 personal beta.** Read [docs/SECURITY.md](docs/SECURITY.md) before you trust it with real
-documents, especially the section on key loss and backups.
+**Status:** version 1.0 has been on the [App Store](https://apps.apple.com/app/id6826170141) since 2026-12-11.
+Read [docs/SECURITY.md](docs/SECURITY.md) before you trust it with real documents, especially the section on key
+loss and backups.
 
-## Features (v0.1)
+## Features
 
 - People (holders) and documents: create, edit, delete. Every document belongs to a person.
-- Templates for 10 document types from the Rust core, plus custom fields. CVV/CVC is never stored.
+- Templates for 13 document types from the Rust core (including Other), plus custom fields. CVV/CVC is never stored.
 - Scan with VisionKit, or import from Photos or Files (images, multi-page PDFs). Front/back and several attachments
   per document.
 - On-device Vision OCR, then Rust suggestions (MRZ with check digits, IBAN, card number, card expiry).
@@ -25,8 +26,9 @@ documents, especially the section on key loss and backups.
   fields are shown; the eye in the toolbar hides them. Backup export always asks for Face ID again.
 - Secure clipboard: local-only, expires after 60 s (configurable).
 - AES-GCM encryption of protected values and attachments. The key is in the Keychain (this device only).
-- Expiry status (Valid / Expiring soon / Expired / No expiry) from the core, plus local reminders
-  (default 30 days, set per document).
+- Expiry status (Valid / Expiring soon / Expired / No expiry) from the core, plus local reminders. The
+  default lead time depends on the document type (from the core, e.g. 180 days for a passport); it can be
+  changed per type in Settings and per document.
 - Trip Check: pick a travel date and see which documents will have expired, and which passports have less than
   six months left (rule from the core).
 - Search, category/holder chips, status filter, sorting.
@@ -98,8 +100,9 @@ These can't be automated on the simulator:
 5. **Copy:** tap copy on a protected field (no prompt while unlocked). The toast says "Copied · clears in 60 s". Paste in
    Notes and it's right. After 60 s, paste again and nothing is there. A Mac or iPad with the same Apple ID never receives it
    (no Universal Clipboard).
-6. **Camera scan:** add a passport → *Scan with Camera* → scan the photo page → *Suggest Details from Scan*.
-   The MRZ fields appear with "Check digits match". Correct anything wrong and save.
+6. **Camera scan:** tap + → *Scan with Camera* → scan a passport's photo page. The type is worked out as
+   Passport and the MRZ details fill in by themselves ("Filled … details from the scan"). Check each one against
+   the page, correct anything wrong and save.
 7. **App switcher:** with a value showing, swipe up to the app switcher. The DocWallet cover shows instead of the value.
    Try the same with the editor sheet open.
 8. **Persistence:** force-quit and relaunch, then restart the phone. Documents and attachments are still there.
@@ -124,13 +127,13 @@ Packages/DocWalletCore/   local Swift package wrapping the Rust XCFramework
 docs/             ARCHITECTURE.md, SECURITY.md
 ```
 
-## Before an App Store release
+## Open work
+
+Version 1.0 has been on the App Store since 2026-12-11. Still open:
 
 - Hardware-backed key protection (Secure Enclave / `SecAccessControl`) and a decision on the policy, plus an independent
   security review.
-- iCloud-free migration story, and scheduled or reminded backups. Field-level tests of restore on real devices.
-- A real app icon, privacy nutrition label (no data collected), privacy policy, export-compliance answers
-  (only OS-provided encryption, `ITSAppUsesNonExemptEncryption = NO`), App Store screenshots.
-- A CI pipeline that builds the core XCFramework (or consumes a versioned release) and runs both test suites.
-- Wider OCR heuristics (non-MRZ IDs, licences), MRV-A/B visa MRZ, accessibility audit (VoiceOver, Dynamic
+- Scheduled or reminded backups, and field-level tests of restore on real devices.
+- Running the iOS tests automatically in CI (`ios.yml` is manual-only until hosted runners have Xcode 27).
+- Wider OCR heuristics (non-MRZ IDs, licences), MRV-A/B visa MRZ, an accessibility audit (VoiceOver, Dynamic
   Type at the largest sizes), and a review of the Chinese translation by a native speaker.

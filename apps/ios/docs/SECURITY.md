@@ -1,11 +1,11 @@
-# DocWallet v0.1: security design and threat model
+# DocWallet for iOS: security design and threat model
 
 ## What is protected and how
 
 | Data | At rest | Who can read it |
 |------|---------|-----------------|
-| Protected field values (passport/ID/card numbers, MRZ, date of birth, address, IBAN by default, custom fields by default) | AES-256-GCM in `DocumentField.sealedValue`. The field's UUID is bound as associated data. | Released only after an authentication for that action |
-| Attachments (images, PDFs) | AES-256-GCM files in `Attachments/<uuid>.dwenc`, bound to the attachment UUID | Released only after an authentication for that action |
+| Protected field values (passport/ID/card numbers, MRZ, date of birth, address, IBAN by default, custom fields by default) | AES-256-GCM in `DocumentField.sealedValue`. The field's UUID is bound as associated data. | Released only while the app is unlocked (one authentication per session), or after an authentication for that action while locked |
+| Attachments (images, PDFs) | AES-256-GCM files in `Attachments/<uuid>.dwenc`, bound to the attachment UUID | Released only while the app is unlocked (one authentication per session), or after an authentication for that action while locked |
 | Index metadata (title, type, holder name, issue/expiry date, reminder, unprotected field values) | SwiftData SQLite store | The app while the device is unlocked |
 
 - **Key:** one random 256-bit key from CryptoKit. It's stored in the Keychain with
@@ -84,7 +84,7 @@ subject, the app version and build, and the iOS version; nothing from the wallet
 - Device and iCloud backups: DocWallet data is excluded, and the key is `ThisDeviceOnly`.
 - Clipboard leaking to other devices: blocked with `localOnly`. Lingering clipboard values are limited by expiry.
 
-**Out of scope / limitations (v0.1):**
+**Out of scope / limitations:**
 - The biometric gate is **enforced by the app**: the Keychain item has no `SecAccessControl` biometric
   flag. An attacker with code execution in the app process (jailbreak, malicious debugger) can read
   the key while the device is unlocked. A future hardening is a Secure-Enclave key with `.userPresence` ACL.
@@ -110,5 +110,5 @@ subject, the app version and build, and the iOS version; nothing from the wallet
   An export leaves out an attachment whose file is missing or damaged, or a detail whose encrypted value is damaged, and says how many (never which values), so one bad item can't block the backup. Settings shows
   the date of the last backup and how many documents changed since. A forgotten backup password can't be recovered.
 
-**Status:** this is a **personal beta**. Backups are manual. Until you've exported one and checked a restore,
-treat the data on the phone as a single copy.
+**Backups are manual.** Until you've exported one and checked a restore, treat the data on the phone as a
+single copy.

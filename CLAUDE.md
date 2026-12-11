@@ -82,7 +82,8 @@ After you change UI strings:
 ### iOS app (paths relative to `apps/ios/`)
 
 - `Storage/WalletStore.swift` handles all persistence and is the **only** route to protected plaintext.
-  Reveal, copy and attachment reads go through it, and it requests authentication for each action.
+  Reveal, copy, attachment reads and edits go through it. They need an unlocked session, or else they
+  authenticate for that action (see Security invariants below).
 - `Model/Schema.swift`: SwiftData `DocWalletSchema` (a `VersionedSchema`) plus `DocWalletMigrationPlan`.
   A model change needs a schema version and migration.
 - `Security/`: `Vault` (AES-GCM, with one 256-bit key in the Keychain, `WhenUnlockedThisDeviceOnly`; the
