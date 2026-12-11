@@ -135,7 +135,8 @@ final class PrivacySessionTests: XCTestCase {
             XCTAssertFalse(PrivacySession.shouldRelock(awayFor: choice.seconds - 1, relockAfter: choice.seconds), "\(choice)")
             XCTAssertTrue(PrivacySession.shouldRelock(awayFor: choice.seconds, relockAfter: choice.seconds), "\(choice)")
             XCTAssertTrue(PrivacySession.shouldRelock(awayFor: choice.seconds + 3600, relockAfter: choice.seconds), "\(choice)")
-            XCTAssertFalse(PrivacySession.shouldRelock(awayFor: -60, relockAfter: choice.seconds), "a clock set back isn't time away")
+            XCTAssertTrue(PrivacySession.shouldRelock(awayFor: -60, relockAfter: choice.seconds), "negative time away fails closed")
+            XCTAssertTrue(PrivacySession.shouldRelock(awayFor: .nan, relockAfter: choice.seconds), "unknown time away fails closed")
         }
         XCTAssertTrue(PrivacySession.shouldRelock(awayFor: 0, relockAfter: AutoLock.immediately.seconds))
         XCTAssertTrue(PrivacySession.shouldRelock(awayFor: -60, relockAfter: AutoLock.immediately.seconds))
@@ -163,7 +164,7 @@ final class PrivacySessionTests: XCTestCase {
         session.didUnlock()
         let id = UUID()
         session.show("secret", for: id)
-        let start = Date(timeIntervalSince1970: 1_000_000)
+        let start = ContinuousClock.now
         session.didEnterBackground(at: start)
         XCTAssertFalse(session.isUnlocked, "locked before the app is out of sight")
         XCTAssertNil(session.revealed[id])
@@ -175,11 +176,11 @@ final class PrivacySessionTests: XCTestCase {
         delay = AutoLock.oneMinute.seconds
         session.didEnterBackground(at: start)
         XCTAssertTrue(session.isUnlocked)
-        session.didBecomeActive(at: start.addingTimeInterval(59))
+        session.didBecomeActive(at: start.advanced(by: .seconds(59)))
         XCTAssertTrue(session.isUnlocked)
         session.didEnterBackground(at: start)
         delay = AutoLock.immediately.seconds  // changed while away (e.g. from another iPad window)
-        session.didBecomeActive(at: start.addingTimeInterval(1))
+        session.didBecomeActive(at: start.advanced(by: .seconds(1)))
         XCTAssertFalse(session.isUnlocked)
     }
 
@@ -187,13 +188,30 @@ final class PrivacySessionTests: XCTestCase {
     func testFifteenMinuteAutoLock() {
         let session = PrivacySession(relockAfter: { AutoLock.fifteenMinutes.seconds })
         session.didUnlock()
-        let start = Date(timeIntervalSince1970: 1_000_000)
+        let start = ContinuousClock.now
         session.didEnterBackground(at: start)
-        session.didBecomeActive(at: start.addingTimeInterval(14 * 60))
+        session.didBecomeActive(at: start.advanced(by: .seconds(14 * 60)))
         XCTAssertTrue(session.isUnlocked)
         session.didEnterBackground(at: start)
-        session.didBecomeActive(at: start.addingTimeInterval(15 * 60))
+        session.didBecomeActive(at: start.advanced(by: .seconds(15 * 60)))
         XCTAssertFalse(session.isUnlocked)
+    }
+
+    /// Time away is measured on a monotonic clock, and a return that seems to come before the trip relocks.
+    @MainActor
+    func testTimeAwayThatRunsBackwardsRelocks() {
+        let session = PrivacySession(relockAfter: { AutoLock.fiveMinutes.seconds })
+        session.didUnlock()
+        let start = ContinuousClock.now
+        session.didEnterBackground(at: start)
+        session.didBecomeActive(at: start.advanced(by: .seconds(-60)))
+        XCTAssertFalse(session.isUnlocked, "negative time away must not keep the session")
+
+        // The default arguments read the monotonic clock: a real, short trip keeps the session.
+        session.didUnlock()
+        session.didEnterBackground()
+        session.didBecomeActive()
+        XCTAssertTrue(session.isUnlocked)
     }
 
     func testResetTipsClearsEveryOneTimeTip() throws {
@@ -234,15 +252,15 @@ final class PrivacySessionTests: XCTestCase {
         XCTAssertFalse(session.hidesValues, "values show by default after unlocking")
 
         let id = UUID()
-        let start = Date(timeIntervalSince1970: 1_000_000)
+        let start = ContinuousClock.now
         session.show("secret", for: id)
         session.didEnterBackground(at: start)
         XCTAssertNil(session.revealed[id], "plaintext is dropped in the background")
-        session.didBecomeActive(at: start.addingTimeInterval(relockAfter - 1))
+        session.didBecomeActive(at: start.advanced(by: .seconds(relockAfter - 1)))
         XCTAssertTrue(session.isUnlocked, "a quick trip away keeps the session")
 
         session.didEnterBackground(at: start)
-        session.didBecomeActive(at: start.addingTimeInterval(relockAfter))
+        session.didBecomeActive(at: start.advanced(by: .seconds(relockAfter)))
         XCTAssertFalse(session.isUnlocked)
         XCTAssertTrue(session.hasUnlocked, "screens and drafts stay alive under the lock after a relock")
         session.unlockRequested = true

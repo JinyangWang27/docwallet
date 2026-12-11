@@ -31,7 +31,7 @@
 - **Relock:** leaving the app for the auto-lock delay or more locks it again on return. The delay is chosen in
   Settings → Auto-Lock (`AutoLock`: Immediately, 1, 5 or 15 minutes; default 5, stored in `UserDefaults`) and read
   on every trip, so a change applies at once. "Immediately" locks as the app enters the background, before the
-  app switcher snapshot. The decision is `PrivacySession.shouldRelock`. Shorter trips keep the session, but revealed plaintext is still dropped in the background and decrypted again.
+  app switcher snapshot. The decision is `PrivacySession.shouldRelock`. Time away is measured on a monotonic clock that keeps counting while the device sleeps (`ContinuousClock`), not the wall clock, so setting the device's time back does not keep the session; a negative time away relocks. Shorter trips keep the session, but revealed plaintext is still dropped in the background and decrypted again.
 - **Eye toggle:** the eye in a document's toolbar masks protected values (and drops their plaintext) until it
   is tapped again. Each unlock starts with values shown.
 - **Backup export** always creates a fresh `LAContext`, even while unlocked, because it releases everything.

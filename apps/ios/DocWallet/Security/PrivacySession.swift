@@ -29,7 +29,9 @@ final class PrivacySession {
     var unlockRequested = false
     /// The eye toggle: masks protected values while unlocked. Every unlock starts with values shown.
     var hidesValues = false
-    @ObservationIgnored private var backgroundedAt: Date?
+    /// When the app went to the background, on a monotonic clock that keeps counting while the device sleeps.
+    /// Not the wall clock: setting the device's time back must not shorten the time away.
+    @ObservationIgnored private var backgroundedAt: ContinuousClock.Instant?
 
     private(set) var revealed: [UUID: String] = [:]
     /// Incremented on every lock; views holding decrypted content (attachment previews) drop it on change.
@@ -66,7 +68,7 @@ final class PrivacySession {
         if !isUnlocked { didUnlock() }
     }
 
-    func didEnterBackground(at now: Date = .now) {
+    func didEnterBackground(at now: ContinuousClock.Instant = .now) {
         if backgroundedAt == nil { backgroundedAt = now }
         if Self.shouldRelock(awayFor: 0, relockAfter: relockAfter()) {
             relock()  // "Immediately": locked before the app is even out of sight
@@ -75,19 +77,24 @@ final class PrivacySession {
         }
     }
 
-    func didBecomeActive(at now: Date = .now) {
+    func didBecomeActive(at now: ContinuousClock.Instant = .now) {
         defer { backgroundedAt = nil }
         if let backgroundedAt,
-            Self.shouldRelock(awayFor: now.timeIntervalSince(backgroundedAt), relockAfter: relockAfter())
+            Self.shouldRelock(awayFor: Self.seconds(now - backgroundedAt), relockAfter: relockAfter())
         {
             relock()
         }
     }
 
     /// The relock decision: time away has reached the delay. A delay of 0 ("Immediately") relocks on any trip to
-    /// the background. A clock that went backwards counts as no time away, except with "Immediately".
+    /// the background. A negative or unknown (NaN) time away fails closed and relocks.
     nonisolated static func shouldRelock(awayFor elapsed: TimeInterval, relockAfter delay: TimeInterval) -> Bool {
-        delay <= 0 || elapsed >= delay
+        delay <= 0 || !(elapsed >= 0) || elapsed >= delay
+    }
+
+    private nonisolated static func seconds(_ duration: Duration) -> TimeInterval {
+        let (seconds, attoseconds) = duration.components
+        return TimeInterval(seconds) + TimeInterval(attoseconds) / 1e18
     }
 
     func relock() {
