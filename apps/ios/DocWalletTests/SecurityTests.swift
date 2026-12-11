@@ -1,4 +1,5 @@
 import LocalAuthentication
+import SwiftData
 import SwiftUI
 import XCTest
 
@@ -270,5 +271,35 @@ final class PrivacySessionTests: XCTestCase {
         // An empty wallet has nothing to protect.
         session.unlockEmptyWallet()
         XCTAssertTrue(session.isUnlocked)
+    }
+}
+
+final class StoreFileProtectionTests: XCTestCase {
+    /// The store's SQLite files end up with complete protection. The simulator doesn't apply protection
+    /// classes, so the attribute is only checked on a device; on a simulator the test only checks the call works.
+    @MainActor
+    func testStoreFilesGetCompleteProtection() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "dw-protection-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let location = DataLocation(root: root)
+        try location.prepare()
+        let schema = Schema(versionedSchema: DocWalletSchema.self)
+        let container = try ModelContainer(
+            for: schema, migrationPlan: DocWalletMigrationPlan.self,
+            configurations: ModelConfiguration(schema: schema, url: location.store))
+        container.mainContext.insert(Holder(name: "Sam Sample"))
+        try container.mainContext.save()
+
+        try location.protectStoreFiles()
+
+        let existing = location.storeFiles.filter { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) }
+        XCTAssertFalse(existing.isEmpty)
+        #if !targetEnvironment(simulator)
+            for file in existing {
+                let attributes = try FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))
+                XCTAssertEqual(
+                    attributes[.protectionKey] as? FileProtectionType, .complete, file.lastPathComponent)
+            }
+        #endif
     }
 }

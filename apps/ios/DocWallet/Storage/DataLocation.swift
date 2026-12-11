@@ -32,6 +32,19 @@ struct DataLocation {
         var root = root
         try root.setResourceValues(values)
     }
+
+    /// The SQLite files behind `store`. SQLite creates them itself, and Core Data gives them a weaker default
+    /// protection class than the directory they're in.
+    var storeFiles: [URL] { ["", "-wal", "-shm"].map { root.appending(path: "Wallet.store\($0)") } }
+
+    /// Gives the store's files complete protection, so they can't be read while the device is locked. Call it
+    /// once the container has opened the store, on every launch: SQLite may have recreated `-wal` or `-shm`.
+    func protectStoreFiles() throws {
+        let fm = FileManager.default
+        for file in storeFiles where fm.fileExists(atPath: file.path(percentEncoded: false)) {
+            try fm.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: file.path(percentEncoded: false))
+        }
+    }
 }
 
 enum AttachmentError: Error, Equatable {

@@ -12,7 +12,9 @@
   `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, `kSecAttrSynchronizable = false`, so it is never in
   iCloud Keychain or device backups.
 - **Files:** the whole data directory (`Application Support/DocWallet`) uses `NSFileProtectionComplete` and is
-  excluded from iCloud/iTunes backup. Attachment files are also written with `.completeFileProtection`.
+  excluded from iCloud/iTunes backup. The SwiftData store's SQLite files (`Wallet.store`, `-wal`, `-shm`) get
+  `NSFileProtectionComplete` explicitly on every launch, because Core Data would otherwise give them
+  `CompleteUntilFirstUserAuthentication`. Attachment files are also written with `.completeFileProtection`.
 - **Imports:** handled in memory. Photos are re-encoded to JPEG, which strips EXIF/GPS. Nothing is written to `tmp/`
   or caches, there are no thumbnails, and previews decrypt into memory only. The import review (edge detection,
   perspective correction, rotation, page choice) works on in-memory images; its page strip is drawn from them and
