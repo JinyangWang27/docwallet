@@ -19,6 +19,9 @@ struct DocumentDetailView: View {
     @State private var toast: String?
     @State private var deleteError = false
     @State private var presenting: VersionPresentation?
+    /// Fields whose values this screen may have shown, captured while the document is alive: after a delete,
+    /// `onDisappear` must not read the deleted document's fields.
+    @State private var shownFieldIDs: Set<UUID> = []
     /// Attachments whose file failed to decrypt when opened; like a missing file, they can be removed.
     @State private var damaged: Set<UUID> = []
     /// The version whose pages are shown (the first when `nil` or gone).
@@ -123,7 +126,7 @@ struct DocumentDetailView: View {
         ) {
             showProtectedValues()
         }
-        .onDisappear { document.fields.forEach { privacy.hide($0.id) } }
+        .onDisappear { shownFieldIDs.forEach { privacy.hide($0) } }
     }
 
     private var header: some View {
@@ -264,6 +267,7 @@ struct DocumentDetailView: View {
     /// prompts (when locked, the lock screen shows instead). A damaged value just stays masked.
     private func showProtectedValues() {
         let protected = document.fields.filter(\.isProtected)
+        shownFieldIDs.formUnion(protected.map(\.id))
         guard privacy.isUnlocked, !privacy.hidesValues else {
             protected.forEach { privacy.hide($0.id) }
             return
