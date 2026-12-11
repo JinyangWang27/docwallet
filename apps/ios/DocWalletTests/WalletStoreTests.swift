@@ -142,7 +142,7 @@ final class WalletStoreTests: XCTestCase {
 
         XCTAssertEqual(doc.title, "Old passport")
         XCTAssertNil(field(doc, "surname"), "cleared fields are removed")
-        let value1 = try await store.revealValue(of: XCTUnwrap(field(doc, "document_number")))
+        let value1 = try await store.copiedValue(of: XCTUnwrap(field(doc, "document_number")))
         XCTAssertEqual(value1, "X0000001")
         XCTAssertEqual(doc.attachments.map(\.label), ["Scan"])
         XCTAssertFalse(FileManager.default.fileExists(atPath: wallet.location.attachments.appending(path: "\(originalAttachment.uuidString).dwenc").path))
@@ -238,17 +238,14 @@ final class WalletStoreTests: XCTestCase {
 
     // MARK: Protected access
 
-    func testRevealAndCopyAuthenticateEveryTime() async throws {
+    func testCopyWhileLockedAuthenticatesEveryTime() async throws {
         let (_, doc) = try savePassport()
         let number = try XCTUnwrap(field(doc, "document_number"))
-        let value2 = try await store.revealValue(of: number)
+        let value2 = try await store.copiedValue(of: number)
         XCTAssertEqual(value2, Fixture.passportNumber)
-        let value3 = try await store.revealValue(of: number)
+        let value3 = try await store.copiedValue(of: number)
         XCTAssertEqual(value3, Fixture.passportNumber)
-        let board = FakePasteboard()
-        try await store.copyValue(of: number, to: SecureClipboard(pasteboard: board))
-        XCTAssertEqual(board.string, Fixture.passportNumber)
-        XCTAssertEqual(wallet.auth.calls, [.biometrics, .biometrics, .biometrics], "no session reuse")
+        XCTAssertEqual(wallet.auth.calls, [.biometrics, .biometrics], "no reuse while locked")
     }
 
     func testCancelledAuthenticationReleasesNothing() async throws {
@@ -256,7 +253,6 @@ final class WalletStoreTests: XCTestCase {
         wallet.auth.error = .cancelled
         let number = try XCTUnwrap(field(doc, "document_number"))
         let board = FakePasteboard()
-        await assertThrows(AuthError.cancelled) { _ = try await self.store.revealValue(of: number) }
         await assertThrows(AuthError.cancelled) { try await self.store.copyValue(of: number, to: SecureClipboard(pasteboard: board)) }
         await assertThrows(AuthError.cancelled) { _ = try await self.store.attachmentData(doc.attachments[0]) }
         await assertThrows(AuthError.cancelled) { _ = try await self.store.editableDraft(for: doc) }
@@ -269,11 +265,11 @@ final class WalletStoreTests: XCTestCase {
         let number = try XCTUnwrap(field(doc, "document_number"))
         for error in [AuthError.failed, .biometryLockout, .biometryNotEnrolled] {
             wallet.auth.error = error
-            await assertThrows(error) { _ = try await self.store.revealValue(of: number) }
+            await assertThrows(error) { _ = try await self.store.copiedValue(of: number) }
         }
         // Passcode is a separate, explicit method.
         wallet.auth.error = nil
-        let value4 = try await store.revealValue(of: number, method: .deviceOwner)
+        let value4 = try await store.copiedValue(of: number, method: .deviceOwner)
         XCTAssertEqual(value4, Fixture.passportNumber)
         XCTAssertEqual(wallet.auth.calls.last, .deviceOwner)
     }
@@ -293,7 +289,7 @@ final class WalletStoreTests: XCTestCase {
         XCTAssertEqual(wallet.auth.calls, [.biometrics], "one prompt to unlock")
 
         let number = try XCTUnwrap(field(doc, "document_number"))
-        let revealed = try await store.revealValue(of: number)
+        let revealed = try await store.copiedValue(of: number)
         XCTAssertEqual(revealed, Fixture.passportNumber)
         let board = FakePasteboard()
         try await store.copyValue(of: number, to: SecureClipboard(pasteboard: board))
@@ -312,7 +308,7 @@ final class WalletStoreTests: XCTestCase {
         store.privacy.relock()
         XCTAssertThrowsError(try store.unlockedValue(of: number))
         XCTAssertEqual(wallet.auth.calls.count, 2)
-        _ = try await store.revealValue(of: number)
+        _ = try await store.copiedValue(of: number)
         XCTAssertEqual(wallet.auth.calls.count, 3)
     }
 
@@ -397,7 +393,7 @@ final class WalletStoreTests: XCTestCase {
         XCTAssertEqual(store.vaultProblem(), .keyMissing)
         let reloaded = try XCTUnwrap(store.document(id: id), "data is never deleted automatically")
         await assertThrows(VaultError.keyMissing) {
-            _ = try await self.store.revealValue(of: XCTUnwrap(reloaded.fields.first { $0.key == "document_number" }))
+            _ = try await self.store.copiedValue(of: XCTUnwrap(reloaded.fields.first { $0.key == "document_number" }))
         }
     }
 
@@ -434,7 +430,7 @@ final class WalletStoreTests: XCTestCase {
         let restored = try XCTUnwrap(other.store.document(id: doc.id))
         let number = try XCTUnwrap(restored.fields.first { $0.key == "document_number" })
         XCTAssertTrue(number.isProtected)
-        let value6 = try await other.store.revealValue(of: number)
+        let value6 = try await other.store.copiedValue(of: number)
         XCTAssertEqual(value6, Fixture.passportNumber)
         let value7 = try await other.store.attachmentData(restored.attachments[0])
         XCTAssertEqual(value7, Fixture.jpegBytes)
@@ -664,7 +660,7 @@ final class WalletStoreTests: XCTestCase {
     func testSavingAnEditHidesValuesRevealedBefore() async throws {
         let (_, doc) = try savePassport()
         let number = try XCTUnwrap(field(doc, "document_number"))
-        store.privacy.reveal(try await store.revealValue(of: number), for: number.id)
+        store.privacy.show(try await store.copiedValue(of: number), for: number.id)
         XCTAssertEqual(store.privacy.revealed[number.id], Fixture.passportNumber)
 
         let draft = try await store.editableDraft(for: doc)

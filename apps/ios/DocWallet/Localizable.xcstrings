@@ -3957,16 +3957,6 @@
         }
       }
     },
-    "Reveal %@": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "显示%@"
-          }
-        }
-      }
-    },
     "Review": {
       "localizations": {
         "zh-Hans": {

@@ -84,6 +84,16 @@ final class TestWallet {
     }
 }
 
+extension WalletStore {
+    /// A value as the app releases it without displaying it: through copy, which authenticates for the action
+    /// unless the session is unlocked.
+    func copiedValue(of field: DocumentField, method: AuthMethod = .biometrics) async throws -> String {
+        let board = FakePasteboard()
+        try await copyValue(of: field, to: SecureClipboard(pasteboard: board), method: method)
+        return board.string ?? ""
+    }
+}
+
 extension DocumentDraft {
     func set(_ key: String, _ value: String) {
         guard let i = fields.firstIndex(where: { $0.key == key }) else { return XCTFail("no field \(key)") }

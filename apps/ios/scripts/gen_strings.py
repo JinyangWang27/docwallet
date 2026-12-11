@@ -264,7 +264,6 @@ ZH = {
     "Restore Backup": "恢复备份",
     "Restore from Backup": "从备份恢复",
     "Restored %lld people and %lld documents.": "已恢复 %1$lld 位成员和 %2$lld 份证件。",
-    "Reveal %@": "显示%@",
     "Save": "保存",
     "Scan with Camera": "使用相机扫描",
     "Scans & files": "扫描件和文件",

@@ -118,7 +118,7 @@ final class VersionTests: XCTestCase {
             XCTAssertEqual(data, p.bytes)
         }
         let number = try XCTUnwrap(doc.fields.first)
-        let value = try await migrated.store.revealValue(of: number)
+        let value = try await migrated.store.copiedValue(of: number)
         XCTAssertEqual(value, "MC-0001")
 
         // Opening again changes nothing (the repair pass at launch is a no-op).

@@ -385,11 +385,6 @@ final class WalletStore {
         return try plaintext(of: field)
     }
 
-    func revealValue(of field: DocumentField, method: AuthMethod = .biometrics) async throws -> String {
-        try await authenticate(String(localized: "Reveal \(field.displayLabel)"), method)
-        return try plaintext(of: field)
-    }
-
     /// Copies without ever displaying the value.
     func copyValue(of field: DocumentField, to clipboard: SecureClipboard, method: AuthMethod = .biometrics) async throws {
         if field.isProtected {
