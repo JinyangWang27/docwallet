@@ -441,7 +441,6 @@ struct AttachmentViewer: View {
     @Environment(\.dismiss) private var dismiss
     let preview: AttachmentPreview
     @State private var sharing: ExportedFile?
-    @State private var presenting = false
 
     var body: some View {
         NavigationStack {
@@ -455,59 +454,16 @@ struct AttachmentViewer: View {
                         Button { sharing = preview.file } label: { Label("Export", systemImage: "square.and.arrow.up") }
                             .accessibilityIdentifier("exportAttachment")
                     }
-                    ToolbarItem(placement: .primaryAction) {
-                        Button { if let show = preview.showFullScreen { show() } else { presenting = true } } label: {
-                            Label("Show Full Screen", systemImage: "arrow.up.left.and.arrow.down.right")
+                    if let showFullScreen = preview.showFullScreen {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button(action: showFullScreen) {
+                                Label("Show Full Screen", systemImage: "arrow.up.left.and.arrow.down.right")
+                            }
+                            .accessibilityIdentifier("showFullScreen")
                         }
-                        .accessibilityIdentifier("showFullScreen")
                     }
                 }
                 .sheet(item: $sharing) { ShareSheet(file: $0) }
-                .fullScreenCover(isPresented: $presenting) { AttachmentPresenter(preview: preview) }
-        }
-    }
-}
-
-/// An attachment filling the screen on black, for showing it at a counter: the screen is brightened and kept
-/// awake while it shows, and both are put back when it closes. Tap to show or hide the close button.
-struct AttachmentPresenter: View {
-    @Environment(\.dismiss) private var dismiss
-    let preview: AttachmentPreview
-    @State private var showsControls = true
-    @State private var savedBrightness: CGFloat?
-
-    var body: some View {
-        ZStack(alignment: .topTrailing) {
-            Color.black.ignoresSafeArea()
-            PDFKitView(document: preview.document, background: .black, singlePage: true)
-                .ignoresSafeArea()
-                .onTapGesture { withAnimation { showsControls.toggle() } }
-                .accessibilityLabel(Text(preview.title.isEmpty ? String(localized: "Attachment") : preview.title))
-            if showsControls {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .background(.white.opacity(0.2), in: Circle())
-                }
-                .padding()
-                .accessibilityLabel(Text("Close"))
-                .accessibilityIdentifier("closeFullScreen")
-                .transition(.opacity)
-            }
-        }
-        .statusBarHidden()
-        .persistentSystemOverlays(.hidden)
-        .onAppear {
-            UIApplication.shared.isIdleTimerDisabled = true
-            let screen = UIScreen.main
-            savedBrightness = screen.brightness
-            screen.brightness = 1
-        }
-        .onDisappear {
-            UIApplication.shared.isIdleTimerDisabled = false
-            if let savedBrightness { UIScreen.main.brightness = savedBrightness }
         }
     }
 }
