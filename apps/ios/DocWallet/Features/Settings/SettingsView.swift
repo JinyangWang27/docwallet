@@ -296,7 +296,7 @@ struct BackupExportView: View {
     @State private var working = false
     @State private var exported: BackupDocument?
     @State private var backup: WalletStore.BackupExport?
-    @State private var missingAttachments = 0
+    @State private var skipped: String?
     @State private var handler = ProtectedActionHandler()
     @State private var finished = false
 
@@ -337,9 +337,7 @@ struct BackupExportView: View {
             .alert("Backup Saved", isPresented: $finished) {
                 Button("OK") { dismiss() }
             } message: {
-                if missingAttachments > 0 {
-                    Text("\(missingAttachments) attachments have a missing file and couldn't be included.")
-                }
+                if let skipped { Text(skipped) }
             }
         }
     }
@@ -350,7 +348,7 @@ struct BackupExportView: View {
         Task {
             await handler.run { method in
                 let backup = try await store.exportBackup(password: password, method: method)
-                missingAttachments = backup.missingAttachments
+                skipped = ExportSkips.message(attachments: backup.skippedAttachments, fields: backup.skippedFields)
                 self.backup = backup
                 exported = BackupDocument(data: backup.data)
             }

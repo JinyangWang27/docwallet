@@ -197,6 +197,7 @@ ZH = {
     "Export an encrypted backup": "导出加密备份",
     "Field name": "字段名称",
     "File missing": "文件缺失",
+    "File damaged": "文件已损坏",
     "Filter and Sort": "筛选和排序",
     "Finance": "金融",
     "From scan · check it": "来自扫描 · 请核对",
@@ -334,7 +335,8 @@ ZH = {
     "This phone holds the only copy of your documents.": "你的证件目前只保存在这部手机上。",
     "Back Up Your Wallet": "备份你的证件夹",
     "The backup file couldn't be read.": "无法读取备份文件。",
-    "%lld attachments have a missing file and couldn't be included.": "有 %lld 个附件的文件缺失，未能包含在备份中。",
+    "%lld attachments are missing or damaged and couldn't be included.": "有 %lld 个附件缺失或已损坏，未能包含在内。",
+    "%lld details are damaged and couldn't be included.": "有 %lld 项信息已损坏，未能包含在内。",
     "Trip Check": "出行检查",
     "Trip date": "出行日期",
     "Person": "成员",
@@ -464,9 +466,12 @@ EN_PLURALS = {
     "%lld documents changed since then": ("%lld document changed since then", "%lld documents changed since then"),
     "%lld documents changed since your last backup.": (
         "%lld document changed since your last backup.", "%lld documents changed since your last backup."),
-    "%lld attachments have a missing file and couldn't be included.": (
-        "%lld attachment has a missing file and couldn't be included.",
-        "%lld attachments have a missing file and couldn't be included."),
+    "%lld attachments are missing or damaged and couldn't be included.": (
+        "%lld attachment is missing or damaged and couldn't be included.",
+        "%lld attachments are missing or damaged and couldn't be included."),
+    "%lld details are damaged and couldn't be included.": (
+        "%lld detail is damaged and couldn't be included.",
+        "%lld details are damaged and couldn't be included."),
     "Its %lld pages will be removed from this device. The details stay.": (
         "Its %lld page will be removed from this device. The details stay.",
         "Its %lld pages will be removed from this device. The details stay."),

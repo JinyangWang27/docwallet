@@ -19,6 +19,8 @@ struct DocumentDetailView: View {
     @State private var toast: String?
     @State private var deleteError = false
     @State private var presenting: VersionPresentation?
+    /// Attachments whose file failed to decrypt when opened; like a missing file, they can be removed.
+    @State private var damaged: Set<UUID> = []
     /// The version whose pages are shown (the first when `nil` or gone).
     @State private var selectedVersionID: UUID?
     @State private var addingVersion = false
@@ -207,6 +209,7 @@ struct DocumentDetailView: View {
             }
             ForEach(shown) { attachment in
                 let available = store.attachmentFileExists(attachment)
+                let isDamaged = damaged.contains(attachment.id)
                 Button {
                     open(attachment)
                 } label: {
@@ -217,6 +220,8 @@ struct DocumentDetailView: View {
                                     .foregroundStyle(.primary)
                                 if !available {
                                     Text("File missing").font(.caption).foregroundStyle(.red)
+                                } else if isDamaged {
+                                    Text("File damaged").font(.caption).foregroundStyle(.red)
                                 } else if attachment.kind == .pdf {
                                     Text("PDF · \(attachment.pageCount) pages").font(.caption).foregroundStyle(.secondary)
                                 }
@@ -229,7 +234,7 @@ struct DocumentDetailView: View {
                     }
                 }
                 .swipeActions {
-                    if !available {
+                    if !available || isDamaged {
                         Button("Remove", role: .destructive) { try? store.deleteAttachment(attachment) }
                     }
                 }
@@ -307,7 +312,13 @@ struct DocumentDetailView: View {
         }
         Task {
             await handler.run { method in
-                let data = try await store.attachmentData(attachment, method: method)
+                let data: Data
+                do {
+                    data = try await store.attachmentData(attachment, method: method)
+                } catch VaultError.corrupted {
+                    damaged.insert(attachment.id)
+                    throw VaultError.corrupted
+                }
                 guard let pdf = ImageProcessing.displayDocument(data, kind: attachment.kind) else {
                     throw VaultError.corrupted
                 }

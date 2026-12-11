@@ -414,11 +414,34 @@ final class WalletStore {
         }
     }
 
+    /// An attachment's bytes for an export, or nil when its file is missing or damaged, so one bad item doesn't
+    /// block the whole export. Other errors (a missing key, an unreadable file) still throw.
+    private func exportableAttachment(_ id: UUID) throws -> Data? {
+        do {
+            return try attachmentStore.read(id)
+        } catch AttachmentError.missing {
+            return nil
+        } catch VaultError.corrupted {
+            return nil
+        }
+    }
+
+    /// A field's value for an export, or nil when its ciphertext is damaged.
+    private func exportableValue(of field: DocumentField) throws -> String? {
+        do {
+            return try plaintext(of: field)
+        } catch VaultError.corrupted {
+            return nil
+        }
+    }
+
     /// Everything needed to export one document as a PDF: display-formatted details (protected values
     /// included) and the decrypted attachments. Needs an unlocked session, or authenticates for this action.
-    /// Attachments whose file is missing are left out and counted.
+    /// Attachments whose file is missing or damaged, and details that can't be decrypted, are left out and
+    /// counted.
     func exportContent(for document: WalletDocument, method: AuthMethod = .biometrics) async throws -> DocumentExportContent {
         try await authenticate(String(localized: "Export \(document.title)"), method)
+        _ = try vault.key()  // a missing or bad key fails the export instead of skipping every item
         let template = document.type.template
         var rows: [DocumentExportContent.Row] = []
         if let key = template.issueDateKey, let issued = document.issueDate {
@@ -429,9 +452,13 @@ final class WalletStore {
             rows.append(.init(label: template.fields.first { $0.key == key }?.localizedLabel ?? String(localized: "Expires"),
                               value: ISODay.display(expiry)))
         }
+        var skippedFields = 0
         for field in document.sortedFields
         where field.isCustom || (field.key != template.issueDateKey && field.key != template.expiryDateKey) {
-            let raw = try plaintext(of: field)
+            guard let raw = try exportableValue(of: field) else {
+                skippedFields += 1
+                continue
+            }
             guard !raw.isEmpty else { continue }
             let value = field.kind == .date ? ISODay.display(raw) : formatFieldForDisplay(kind: field.kind, value: raw)
             rows.append(.init(label: field.displayLabel, value: value))
@@ -442,21 +469,21 @@ final class WalletStore {
             rows.append(.init(label: String(localized: "Versions"), value: versions.map(\.title).joined(separator: "\n")))
         }
         var attachments: [DocumentExportContent.Attachment] = []
-        var missing = 0
+        var skippedAttachments = 0
         for version in versions {
             for attachment in version.sortedAttachments {
-                do {
-                    attachments.append(.init(
-                        label: attachment.label, kind: attachment.kind, data: try attachmentStore.read(attachment.id),
-                        version: versions.count > 1 ? version.title : nil))
-                } catch AttachmentError.missing {
-                    missing += 1
+                guard let data = try exportableAttachment(attachment.id) else {
+                    skippedAttachments += 1
+                    continue
                 }
+                attachments.append(.init(
+                    label: attachment.label, kind: attachment.kind, data: data,
+                    version: versions.count > 1 ? version.title : nil))
             }
         }
         return DocumentExportContent(
             title: document.title, typeName: document.type.localizedName, holderName: document.holderName,
-            rows: rows, attachments: attachments, missingAttachments: missing)
+            rows: rows, attachments: attachments, skippedAttachments: skippedAttachments, skippedFields: skippedFields)
     }
 
     /// Editing exposes protected values, so it authenticates when the document has any.
@@ -533,8 +560,10 @@ final class WalletStore {
 
     struct BackupExport {
         let data: Data
-        /// Attachments listed in the wallet whose encrypted file is gone; they can't be part of the backup.
-        let missingAttachments: Int
+        /// Attachments listed in the wallet whose encrypted file is gone or damaged; they aren't in the backup.
+        let skippedAttachments: Int
+        /// Fields whose encrypted value is damaged; they aren't in the backup.
+        let skippedFields: Int
         /// When the wallet was read for this backup. Anything changed later is not in it.
         let snapshotAt: Date
         /// The restored-document markers this backup covers (see `AppSettings.restoredSinceBackupKey`).
@@ -573,24 +602,31 @@ final class WalletStore {
         let coveredRestores = UserDefaults.standard.stringArray(forKey: AppSettings.restoredSinceBackupKey) ?? []
         let holders = try holders()
         let documents = try context.fetch(FetchDescriptor<WalletDocument>())
+        _ = try vault.key()  // a missing or bad key fails the export instead of skipping every item
         var files: [UUID: Data] = [:]
-        var missing = 0
+        var skippedAttachments = 0
+        var skippedFields = 0
+        // One missing or damaged item is left out and counted, so it can't block the only recovery path.
         let dtos = try documents.map { doc in
             for a in doc.attachments {
-                if attachmentStore.exists(a.id) {
-                    files[a.id] = try attachmentStore.read(a.id)
+                if let data = try exportableAttachment(a.id) {
+                    files[a.id] = data
                 } else {
-                    missing += 1
+                    skippedAttachments += 1
                 }
             }
             return DocumentDto(
                 id: doc.id.uuidString, documentType: doc.type, holderId: doc.holder?.id.uuidString ?? "",
                 title: doc.title, issueDate: doc.issueDate, expiryDate: doc.expiryDate,
                 reminderDays: doc.reminderDays.map { UInt32(max(0, $0)) }, notes: nil,
-                fields: try doc.sortedFields.map {
-                    FieldDto(
-                        key: $0.key, label: $0.label, kind: $0.kind, sensitivity: $0.sensitivity,
-                        protected: $0.isProtected, value: try plaintext(of: $0))
+                fields: try doc.sortedFields.compactMap { field -> FieldDto? in
+                    guard let value = try exportableValue(of: field) else {
+                        skippedFields += 1
+                        return nil
+                    }
+                    return FieldDto(
+                        key: field.key, label: field.label, kind: field.kind, sensitivity: field.sensitivity,
+                        protected: field.isProtected, value: value)
                 },
                 versions: doc.sortedVersions.enumerated().map { i, v in
                     VersionDto(
@@ -619,7 +655,8 @@ final class WalletStore {
             try BackupFile.seal(walletJSON: json, attachments: attachments, password: password)
         }.value
         return BackupExport(
-            data: data, missingAttachments: missing, snapshotAt: snapshotAt, coveredRestores: coveredRestores)
+            data: data, skippedAttachments: skippedAttachments, skippedFields: skippedFields, snapshotAt: snapshotAt,
+            coveredRestores: coveredRestores)
     }
 
     /// Adds holders and documents from a backup. Records whose id already exists are skipped, never overwritten.

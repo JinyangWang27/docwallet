@@ -345,7 +345,18 @@ final class WalletStoreTests: XCTestCase {
         try FileManager.default.removeItem(at: file)
         content = try await store.exportContent(for: doc)
         XCTAssertTrue(content.attachments.isEmpty)
-        XCTAssertEqual(content.missingAttachments, 1)
+        XCTAssertEqual(content.skippedAttachments, 1)
+
+        // A damaged file or value is left out and counted too, instead of failing the export.
+        try Data("garbage".utf8).write(to: file)
+        let damaged = try XCTUnwrap(field(doc, "document_number"))
+        damaged.sealedValue = Data("garbage".utf8)
+        try wallet.container.mainContext.save()
+        content = try await store.exportContent(for: doc)
+        XCTAssertEqual(content.skippedAttachments, 1)
+        XCTAssertEqual(content.skippedFields, 1)
+        XCTAssertFalse(content.rows.contains { $0.value == Fixture.passportNumber })
+        XCTAssertTrue(content.rows.contains { $0.value == "ERIKSSON" })
     }
 
     func testExportContentWhileLockedAuthenticatesAndCancelReleasesNothing() async throws {
@@ -544,11 +555,43 @@ final class WalletStoreTests: XCTestCase {
     func testBackupReportsAttachmentsWithMissingFiles() async throws {
         let (_, doc) = try savePassport()
         let complete = try await store.exportBackup(password: "correct horse")
-        XCTAssertEqual(complete.missingAttachments, 0)
+        XCTAssertEqual(complete.skippedAttachments, 0)
+        XCTAssertEqual(complete.skippedFields, 0)
         let file = wallet.location.attachments.appending(path: "\(doc.attachments[0].id.uuidString).dwenc")
         try FileManager.default.removeItem(at: file)
         let partial = try await store.exportBackup(password: "correct horse")
-        XCTAssertEqual(partial.missingAttachments, 1, "a silently incomplete backup would be a false comfort")
+        XCTAssertEqual(partial.skippedAttachments, 1, "a silently incomplete backup would be a false comfort")
+    }
+
+    /// One damaged attachment file or field value must not block the only recovery path: it is left out and
+    /// counted, and everything else is backed up.
+    func testBackupSkipsAndCountsDamagedAttachmentsAndFields() async throws {
+        let (_, doc) = try savePassport()
+        let file = wallet.location.attachments.appending(path: "\(doc.attachments[0].id.uuidString).dwenc")
+        try Data("garbage".utf8).write(to: file)
+        let damaged = try XCTUnwrap(field(doc, "document_number"))
+        damaged.sealedValue = Data("garbage".utf8)
+        try wallet.container.mainContext.save()
+
+        let backup = try await store.exportBackup(password: "correct horse")
+        XCTAssertEqual(backup.skippedAttachments, 1)
+        XCTAssertEqual(backup.skippedFields, 1)
+        let message = try XCTUnwrap(ExportSkips.message(attachments: backup.skippedAttachments, fields: backup.skippedFields))
+        XCTAssertFalse(message.contains(Fixture.passportNumber), "counts only, never values")
+        XCTAssertNil(ExportSkips.message(attachments: 0, fields: 0))
+
+        let other = try TestWallet()
+        defer { other.cleanUp() }
+        _ = try await other.store.importBackup(backup.data, password: "correct horse")
+        let restored = try XCTUnwrap(other.store.document(id: doc.id))
+        XCTAssertNil(restored.fields.first { $0.key == "document_number" })
+        XCTAssertEqual(restored.fields.first { $0.key == "surname" }?.plainValue, "ERIKSSON")
+        XCTAssertTrue(restored.attachments.isEmpty)
+
+        // A missing key is not a damaged item: the export fails instead of leaving everything out.
+        wallet.keyStore.data = nil
+        try wallet.reopen()
+        await assertThrows(VaultError.keyMissing) { _ = try await self.store.exportBackup(password: "correct horse") }
     }
 
     func testChangesSinceLastBackupAreCounted() throws {

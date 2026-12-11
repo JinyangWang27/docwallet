@@ -108,7 +108,7 @@ subject, the app version and build, and the iOS version; nothing from the wallet
   PBKDF2-HMAC-SHA256 (CommonCrypto, 600 000 iterations, NFC-normalized password), and the header is authenticated.
   The payload is the core's versioned `WalletDto` JSON plus attachment bytes. Restore only adds records and never
   overwrites existing ones. It is offered on the first screen too, so a new phone can start from a backup.
-  An export says how many attachments it had to leave out because their file is missing, and Settings shows
+  An export leaves out an attachment whose file is missing or damaged, or a detail whose encrypted value is damaged, and says how many (never which values), so one bad item can't block the backup. Settings shows
   the date of the last backup and how many documents changed since. A forgotten backup password can't be recovered.
 
 **Status:** this is a **personal beta**. Backups are manual. Until you've exported one and checked a restore,

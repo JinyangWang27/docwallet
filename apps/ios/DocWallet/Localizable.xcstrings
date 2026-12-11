@@ -91,7 +91,7 @@
         }
       }
     },
-    "%lld attachments have a missing file and couldn't be included.": {
+    "%lld attachments are missing or damaged and couldn't be included.": {
       "localizations": {
         "en": {
           "variations": {
@@ -99,13 +99,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld attachment has a missing file and couldn't be included."
+                  "value": "%lld attachment is missing or damaged and couldn't be included."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld attachments have a missing file and couldn't be included."
+                  "value": "%lld attachments are missing or damaged and couldn't be included."
                 }
               }
             }
@@ -114,7 +114,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "有 %lld 个附件的文件缺失，未能包含在备份中。"
+            "value": "有 %lld 个附件缺失或已损坏，未能包含在内。"
           }
         }
       }
@@ -209,6 +209,34 @@
           "stringUnit": {
             "state": "translated",
             "value": "剩余 %lld 天"
+          }
+        }
+      }
+    },
+    "%lld details are damaged and couldn't be included.": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld detail is damaged and couldn't be included."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld details are damaged and couldn't be included."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有 %lld 项信息已损坏，未能包含在内。"
           }
         }
       }
@@ -2194,6 +2222,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "专业"
+          }
+        }
+      }
+    },
+    "File damaged": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件已损坏"
           }
         }
       }

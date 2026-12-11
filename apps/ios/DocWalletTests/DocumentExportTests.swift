@@ -29,7 +29,7 @@ final class DocumentExportTests: XCTestCase {
                 .init(label: "Front", kind: .image, data: image()),
                 .init(label: "PDF", kind: .pdf, data: twoPagePDF()),
             ],
-            missingAttachments: 0)
+            skippedAttachments: 0, skippedFields: 0)
         let pdf = try XCTUnwrap(PDFDocument(data: DocumentPDF.render(content)))
         XCTAssertEqual(pdf.pageCount, 1 + 1 + 2)
         let details = try XCTUnwrap(pdf.page(at: 0)?.string)
@@ -47,7 +47,7 @@ final class DocumentExportTests: XCTestCase {
     func testLongDetailsFlowOntoMorePages() throws {
         let rows = (0..<80).map { DocumentExportContent.Row(label: "Field \($0)", value: "Value \($0)") }
         let content = DocumentExportContent(
-            title: "Long", typeName: "Other", holderName: "Sam", rows: rows, attachments: [], missingAttachments: 0)
+            title: "Long", typeName: "Other", holderName: "Sam", rows: rows, attachments: [], skippedAttachments: 0, skippedFields: 0)
         let pdf = try XCTUnwrap(PDFDocument(data: DocumentPDF.render(content)))
         XCTAssertGreaterThan(pdf.pageCount, 1)
         XCTAssertTrue(pdf.string?.contains("Value 79") == true, "nothing is cut off")
@@ -57,7 +57,7 @@ final class DocumentExportTests: XCTestCase {
         let long = (0..<400).map { "word\($0)" }.joined(separator: " ") + " END-MARKER"
         let content = DocumentExportContent(
             title: "Notes", typeName: "Other", holderName: "Sam", rows: [.init(label: "Remarks", value: long)],
-            attachments: [], missingAttachments: 0)
+            attachments: [], skippedAttachments: 0, skippedFields: 0)
         let pdf = try XCTUnwrap(PDFDocument(data: DocumentPDF.render(content)))
         XCTAssertGreaterThan(pdf.pageCount, 1)
         let text = pdf.string ?? ""

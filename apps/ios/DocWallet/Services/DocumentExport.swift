@@ -27,7 +27,24 @@ struct DocumentExportContent {
     let holderName: String
     let rows: [Row]
     let attachments: [Attachment]
-    let missingAttachments: Int
+    /// Attachments left out because their file is missing or damaged.
+    let skippedAttachments: Int
+    /// Details left out because their encrypted value is damaged.
+    let skippedFields: Int
+}
+
+/// What an export had to leave out, as counts only (never values or names), or nil when nothing was left out.
+enum ExportSkips {
+    static func message(attachments: Int, fields: Int) -> String? {
+        var lines: [String] = []
+        if attachments > 0 {
+            lines.append(String(localized: "\(attachments) attachments are missing or damaged and couldn't be included."))
+        }
+        if fields > 0 {
+            lines.append(String(localized: "\(fields) details are damaged and couldn't be included."))
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
 }
 
 /// A file handed to the system share sheet straight from memory: nothing is written to `tmp/` by the app.
@@ -146,10 +163,10 @@ enum DocumentPDF {
                 }
                 y += 12
             }
-            if content.missingAttachments > 0 {
-                if y + 30 > bottom { newPage() }
-                draw(String(localized: "\(content.missingAttachments) attachments have a missing file and couldn't be included."),
-                     font: .italicSystemFont(ofSize: 10), color: .secondaryLabel, at: CGPoint(x: margin, y: y + 8), width: width)
+            if let skipped = ExportSkips.message(attachments: content.skippedAttachments, fields: content.skippedFields) {
+                if y + 40 > bottom { newPage() }
+                draw(skipped, font: .italicSystemFont(ofSize: 10), color: .secondaryLabel, at: CGPoint(x: margin, y: y + 8),
+                     width: width)
             }
         }
     }
