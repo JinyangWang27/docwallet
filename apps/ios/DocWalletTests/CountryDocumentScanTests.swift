@@ -63,7 +63,8 @@ final class CountryDocumentScanTests: XCTestCase {
     private let today: IsoDate = "2026-01-01"
 
     private func suggestions(_ rows: [SyntheticPage.Row], as type: DocumentType) async -> [String: FieldSuggestion] {
-        let result = await OCRService.suggestions(from: [SyntheticPage(rows: rows).imageAttachment], for: type, today: today)
+        let texts = await OCRService.recognizeText(in: [SyntheticPage(rows: rows).imageAttachment], today: today)
+        let result = OCRService.suggestions(texts: texts, for: type, today: today)
         return Dictionary(result.suggestions.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
     }
 

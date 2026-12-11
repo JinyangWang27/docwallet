@@ -44,7 +44,8 @@ final class OCRTests: XCTestCase {
             }
         }
         let attachment = DraftAttachment(kind: .image, label: "Front", pageCount: 1, newData: image.jpegData(compressionQuality: 0.95)!)
-        let result = await OCRService.suggestions(from: [attachment], for: .nationalId, today: "2026-01-01")
+        let texts = await OCRService.recognizeText(in: [attachment], today: "2026-01-01")
+        let result = OCRService.suggestions(texts: texts, for: .nationalId, today: "2026-01-01")
         let value = { (key: String) in result.suggestions.first { $0.key == key }?.value }
         XCTAssertEqual(value("surname"), "王", "\(result.suggestions)")
         XCTAssertEqual(value("given_names"), "小明")

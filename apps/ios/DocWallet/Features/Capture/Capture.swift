@@ -90,15 +90,8 @@ enum OCRService {
         }.value
     }
 
-    /// The whole scan step behind "Suggest Details from Scan": recognise each attachment, refuse to mix
-    /// different cards, then let the core suggest fields for the document type.
-    static func suggestions(
-        from attachments: [DraftAttachment], for type: DocumentType, today: IsoDate
-    ) async -> SuggestionResult {
-        suggestions(texts: await recognizeText(in: attachments, today: today), for: type, today: today)
-    }
-
-    /// Suggestions from texts already recognised, one per attachment.
+    /// Suggestions from texts already recognised, one per attachment: refuses to mix different cards, then lets
+    /// the core suggest fields for the document type.
     static func suggestions(texts: [String], for type: DocumentType, today: IsoDate) -> SuggestionResult {
         let text = texts.joined(separator: "\n")
         let differentCards = containsDifferentCards(texts, today: today)

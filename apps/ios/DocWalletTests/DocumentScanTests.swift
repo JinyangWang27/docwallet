@@ -91,7 +91,8 @@ final class DocumentScanTests: XCTestCase {
     }
 
     private func scan(_ attachments: [DraftAttachment], as type: DocumentType) async -> Scan {
-        Scan(result: await OCRService.suggestions(from: attachments, for: type, today: today))
+        let texts = await OCRService.recognizeText(in: attachments, today: today)
+        return Scan(result: OCRService.suggestions(texts: texts, for: type, today: today))
     }
 
     private func scan(_ rows: [SyntheticPage.Row], as type: DocumentType) async -> Scan {
