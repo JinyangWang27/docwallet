@@ -70,8 +70,7 @@ Autocorrection is off for every field.
 
 DocWallet has no networking code. Settings → Help & About only hands addresses to the system (`openURL`, `Link`,
 `ShareLink`, the StoreKit review request): the support and privacy pages open in Safari, Help & Feedback opens a
-`mailto:` draft in the user's mail app, and Rate/Share (hidden until the app is on the App Store,
-`AppLinks.isOnAppStore`) use the system review prompt and share sheet. The feedback draft holds only a fixed
+`mailto:` draft in the user's mail app, and Rate/Share use the system review prompt and share sheet. The feedback draft holds only a fixed
 subject, the app version and build, and the iOS version; nothing from the wallet is ever added to it.
 
 ## Threat model

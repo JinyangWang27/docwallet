@@ -74,9 +74,6 @@ enum AutoLock: Int, CaseIterable, Identifiable {
 /// Addresses the app hands to the system (Safari, Mail, the share sheet). DocWallet itself never connects
 /// to any of them.
 enum AppLinks {
-    /// Version 1.0 has been live on the App Store since 2026-12-11, so the Rate and Share rows in Settings are shown.
-    static let isOnAppStore = true
-
     static let appStore = URL(string: "https://apps.apple.com/app/id6826170141")!
     static let website = URL(string: "https://jinyangwang27.github.io/docwallet/")!
     static let contactAddress = "jinyang.wang27@outlook.com"

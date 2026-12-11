@@ -290,12 +290,10 @@ final class WalletFlowUITests: XCTestCase {
 
         let reset = app.buttons["resetTips"]
         openSettings(app, showing: reset)
-        for row in ["helpFeedback", "supportWebsite", "privacyPolicy"] {
+        for row in ["helpFeedback", "supportWebsite", "privacyPolicy", "rateApp", "shareApp"] {
             XCTAssertTrue(app.descendants(matching: .any)[row].exists, row)  // links aren't buttons
         }
         XCTAssertTrue(app.buttons["helpFeedback"].label.contains("jinyang.wang27@outlook.com"))
-        XCTAssertFalse(app.descendants(matching: .any)["rateApp"].exists, "hidden until DocWallet is on the App Store")
-        XCTAssertFalse(app.descendants(matching: .any)["shareApp"].exists, "hidden until DocWallet is on the App Store")
         snapshot(app, "settings-help")
         reset.tap()
         XCTAssertTrue(app.alerts["Tips Will Show Again"].waitForExistence(timeout: 5))

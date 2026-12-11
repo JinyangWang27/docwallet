@@ -178,18 +178,16 @@ struct SettingsView: View {
                 SettingsLinkLabel(title: "Privacy Policy", systemImage: "hand.raised")
             }
             .accessibilityIdentifier("privacyPolicy")
-            if AppLinks.isOnAppStore {
-                Button {
-                    requestReview()
-                } label: {
-                    SettingsLinkLabel(title: "Rate DocWallet", systemImage: "star", external: false)
-                }
-                .accessibilityIdentifier("rateApp")
-                ShareLink(item: AppLinks.appStore) {
-                    SettingsLinkLabel(title: "Share DocWallet", systemImage: "square.and.arrow.up", external: false)
-                }
-                .accessibilityIdentifier("shareApp")
+            Button {
+                requestReview()
+            } label: {
+                SettingsLinkLabel(title: "Rate DocWallet", systemImage: "star", external: false)
             }
+            .accessibilityIdentifier("rateApp")
+            ShareLink(item: AppLinks.appStore) {
+                SettingsLinkLabel(title: "Share DocWallet", systemImage: "square.and.arrow.up", external: false)
+            }
+            .accessibilityIdentifier("shareApp")
             Button {
                 AppSettings.resetTips()
                 tipsReset = true
