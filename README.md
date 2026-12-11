@@ -18,7 +18,6 @@ phone, encrypted. There's no account, no backend, no analytics and no network us
 
 <p align="center">
   <img src="docs/screenshots/wallet.png" width="200" alt="The wallet, with a passport that expires in 24 days at the top">
-  <img src="docs/screenshots/scan.png" width="200" alt="Reviewing a scanned passport page before reading it">
   <img src="docs/screenshots/suggestions.png" width="200" alt="Details filled in from the scan, each marked for checking">
   <img src="docs/screenshots/passport.png" width="200" alt="A passport's validity, reminder and protected details">
 </p>
