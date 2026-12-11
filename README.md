@@ -6,7 +6,6 @@
 [![core CI](https://github.com/JinyangWang27/docwallet/actions/workflows/core.yml/badge.svg)](https://github.com/JinyangWang27/docwallet/actions/workflows/core.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 ![Platform: iOS 17+](https://img.shields.io/badge/platform-iOS%2017%2B-lightgrey.svg)
-[![Liberapay](https://img.shields.io/liberapay/receives/JinyangWang27.svg?logo=liberapay)](https://liberapay.com/JinyangWang27)
 
 DocWallet is a free, private iPhone wallet for reference copies of your family's documents: passports, ID cards,
 residence permits, visas, driving licences, bank and insurance cards and certificates. Everything stays on your
