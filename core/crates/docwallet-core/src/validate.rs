@@ -161,7 +161,6 @@ pub fn luhn_valid(digits: &str) -> bool {
     !digits.is_empty() && sum % 10 == 0
 }
 
-/// ISO 13616 mod-97 check. Expects normalized (uppercase, no spaces) input.
 /// IBAN length per country (SWIFT IBAN registry); `None` for countries not listed.
 pub fn iban_length(country: &str) -> Option<usize> {
     const LENGTHS: &[(&str, usize)] = &[
@@ -246,6 +245,7 @@ pub fn iban_length(country: &str) -> Option<usize> {
     LENGTHS.iter().find(|(c, _)| *c == country).map(|&(_, n)| n)
 }
 
+/// ISO 13616 mod-97 check. Expects normalized (uppercase, no spaces) input.
 pub fn iban_valid(iban: &str) -> bool {
     if iban.len() < 15
         || !iban.is_ascii()

@@ -181,7 +181,8 @@ extension ValidationIssue {
     }
 }
 
-/// ISO `YYYY-MM-DD` civil dates in the user's current calendar (dates of documents are days, not instants).
+/// ISO `YYYY-MM-DD` civil dates in the Gregorian calendar and the current time zone, whatever calendar the user
+/// has chosen (dates of documents are days, not instants).
 enum ISODay {
     static let calendar = Calendar(identifier: .gregorian)
 

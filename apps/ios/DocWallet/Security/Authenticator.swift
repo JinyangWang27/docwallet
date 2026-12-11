@@ -2,7 +2,8 @@ import Foundation
 import LocalAuthentication
 
 enum AuthMethod: Equatable {
-    /// Face ID / Touch ID only. The default for every protected action.
+    /// Face ID / Touch ID only. The default for the app unlock, backup export and any protected action
+    /// that authenticates while locked.
     case biometrics
     /// Biometrics or device passcode. Only used when the user explicitly picks "Use Passcode"
     /// after biometrics turned out to be unavailable, not enrolled or locked out.
@@ -66,7 +67,8 @@ protocol Authenticating {
     func authenticate(reason: String, method: AuthMethod) async throws
 }
 
-/// Per-action authentication: a fresh `LAContext` every call, so no earlier success is ever reused.
+/// A fresh `LAContext` every call, so no earlier success is ever reused. The app calls it once per session to
+/// unlock (`WalletStore.unlock`), for every backup export, and for a protected action only while locked.
 struct LocalAuthenticator: Authenticating {
     func authenticate(reason: String, method: AuthMethod) async throws {
         let context = LAContext()
