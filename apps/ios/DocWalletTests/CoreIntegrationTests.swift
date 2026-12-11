@@ -42,6 +42,56 @@ final class CoreIntegrationTests: XCTestCase {
         for s in Sensitivity.all { XCTAssertEqual(Sensitivity(rawValue: s.rawValue), s) }
     }
 
+    /// The raw values are stored in SwiftData, and an unknown one silently falls back to a default. They come
+    /// from the generated case names, so a rename in the core or in UniFFI would re-type stored data: pin the
+    /// literals. The exhaustive switches stop compiling when a case is added, so `all` must be updated too.
+    func testPersistedRawValuesArePinned() {
+        func stored(_ kind: FieldKind) -> String {
+            switch kind {
+            case .text: "text"
+            case .name: "name"
+            case .date: "date"
+            case .monthYear: "monthYear"
+            case .country: "country"
+            case .documentNumber: "documentNumber"
+            case .cardNumber: "cardNumber"
+            case .iban: "iban"
+            case .bic: "bic"
+            case .sex: "sex"
+            case .address: "address"
+            case .phone: "phone"
+            case .mrz: "mrz"
+            }
+        }
+        func stored(_ sensitivity: Sensitivity) -> String {
+            switch sensitivity {
+            case .public: "public"
+            case .sensitive: "sensitive"
+            case .highlySensitive: "highlySensitive"
+            }
+        }
+        func stored(_ kind: AttachmentKind) -> String {
+            switch kind {
+            case .image: "image"
+            case .pdf: "pdf"
+            }
+        }
+        XCTAssertEqual(Set(FieldKind.all.map(stored)).count, 13, "every case of the switch above, once")
+        for kind in FieldKind.all {
+            XCTAssertEqual(kind.rawValue, stored(kind))
+            XCTAssertEqual(FieldKind(rawValue: stored(kind)), kind)
+        }
+        XCTAssertEqual(Set(Sensitivity.all.map(stored)).count, 3)
+        for s in Sensitivity.all {
+            XCTAssertEqual(s.rawValue, stored(s))
+            XCTAssertEqual(Sensitivity(rawValue: stored(s)), s)
+        }
+        for kind in [AttachmentKind.image, .pdf] {
+            XCTAssertEqual(kind.rawValue, stored(kind))
+            XCTAssertEqual(AttachmentKind(rawValue: stored(kind)), kind)
+        }
+    }
+
     func testNormalizationAndValidation() {
         XCTAssertEqual(normalizeField(kind: .cardNumber, value: "4111 1111 1111 1111"), Fixture.cardNumber)
         XCTAssertNil(validateField(kind: .cardNumber, value: Fixture.cardNumber))
