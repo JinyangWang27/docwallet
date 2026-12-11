@@ -4,43 +4,6 @@ import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct SuggestionResult: Identifiable {
-    let id = UUID()
-    let suggestions: [FieldSuggestion]
-    let foundText: Bool
-    var differentCards = false
-}
-
-/// What the automatic fill after a scan did, shown under the scans.
-struct AutofillStatus {
-    let filled: Int
-    let skipped: Int
-    let foundText: Bool
-
-    var isWarning: Bool { filled == 0 || skipped > 0 }
-
-    @ViewBuilder var label: some View {
-        if filled == 0 && skipped == 0 {
-            Label(
-                foundText
-                    ? "Text was found, but nothing matched this document type. Enter the details manually."
-                    : "No text was found. Try a sharper, well-lit scan, or enter the details manually.",
-                systemImage: "text.viewfinder")
-        } else {
-            VStack(alignment: .leading, spacing: 4) {
-                if filled > 0 {
-                    Label("Filled \(filled) details from the scan. Check each one against your document.",
-                          systemImage: "text.viewfinder")
-                }
-                if skipped > 0 {
-                    Label("\(skipped) scanned details differ from what you entered and weren't used. Tap Suggest Details from Scan to compare.",
-                          systemImage: "exclamationmark.triangle")
-                }
-            }
-        }
-    }
-}
-
 struct DocumentEditorView: View {
     @Environment(WalletStore.self) private var store
     @Environment(PrivacySession.self) private var privacy
@@ -396,24 +359,24 @@ struct DocumentEditorView: View {
     }
 
     @ViewBuilder private var scanStatus: some View {
-            if let autofillStatus {
-                autofillStatus.label
-                    .font(.footnote)
-                    .foregroundStyle(autofillStatus.isWarning ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-                    .accessibilityIdentifier("autofillStatus")
-            }
-            if hasNewAttachments {
-                Button(action: recognize) {
-                    HStack {
-                        Label("Suggest Details from Scan", systemImage: "text.viewfinder")
-                        if recognizing {
-                            Spacer()
-                            ProgressView()
-                        }
+        if let autofillStatus {
+            autofillStatus.label
+                .font(.footnote)
+                .foregroundStyle(autofillStatus.isWarning ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                .accessibilityIdentifier("autofillStatus")
+        }
+        if hasNewAttachments {
+            Button(action: recognize) {
+                HStack {
+                    Label("Suggest Details from Scan", systemImage: "text.viewfinder")
+                    if recognizing {
+                        Spacer()
+                        ProgressView()
                     }
                 }
-                .disabled(recognizing)
             }
+            .disabled(recognizing)
+        }
     }
 
     private func loadPhotos(_ items: [PhotosPickerItem]) {

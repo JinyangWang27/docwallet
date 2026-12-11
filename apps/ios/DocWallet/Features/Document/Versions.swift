@@ -34,13 +34,13 @@ struct VersionChips: View {
                 Image(systemName: version.kind.symbol).imageScale(.small)
                 Text(VersionTitle.text(kind: version.kind, language: version.language, label: ""))
             }
-                .font(.subheadline.weight(selected ? .semibold : .regular))
-                .lineLimit(2)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .foregroundStyle(foreground(selected))
-                .background(background(selected), in: Capsule())
-                .contentShape(Capsule())
+            .font(.subheadline.weight(selected ? .semibold : .regular))
+            .lineLimit(2)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .foregroundStyle(foreground(selected))
+            .background(background(selected), in: Capsule())
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(version.accessibilityTitle))
@@ -507,7 +507,6 @@ struct ManageVersionsView: View {
         deleting = nil
         do {
             try store.deleteVersion(version)
-
         } catch {
             errorMessage = String(localized: "The version couldn't be deleted.")
         }

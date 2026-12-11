@@ -63,6 +63,43 @@ enum ImageProcessing {
     }
 }
 
+struct SuggestionResult: Identifiable {
+    let id = UUID()
+    let suggestions: [FieldSuggestion]
+    let foundText: Bool
+    var differentCards = false
+}
+
+/// What the automatic fill after a scan did, shown under the scans.
+struct AutofillStatus {
+    let filled: Int
+    let skipped: Int
+    let foundText: Bool
+
+    var isWarning: Bool { filled == 0 || skipped > 0 }
+
+    @ViewBuilder var label: some View {
+        if filled == 0 && skipped == 0 {
+            Label(
+                foundText
+                    ? "Text was found, but nothing matched this document type. Enter the details manually."
+                    : "No text was found. Try a sharper, well-lit scan, or enter the details manually.",
+                systemImage: "text.viewfinder")
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                if filled > 0 {
+                    Label("Filled \(filled) details from the scan. Check each one against your document.",
+                          systemImage: "text.viewfinder")
+                }
+                if skipped > 0 {
+                    Label("\(skipped) scanned details differ from what you entered and weren't used. Tap Suggest Details from Scan to compare.",
+                          systemImage: "exclamationmark.triangle")
+                }
+            }
+        }
+    }
+}
+
 /// On-device text recognition with Vision. No models are bundled.
 enum OCRService {
     static let maxPDFPages = 4
