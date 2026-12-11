@@ -16,7 +16,7 @@ publicly.
 
 ## Supported versions
 
-Only the latest TestFlight or App Store build gets security fixes.
+Only the latest App Store version gets security fixes. Fixes ship as a new App Store update.
 
 ## Scope
 

@@ -2,6 +2,7 @@
 
 *Your boring important stuff, organized.*
 
+[![Download on the App Store](https://img.shields.io/badge/App_Store-Download-0D96F6?logo=apple&logoColor=white)](https://apps.apple.com/app/id6826170141)
 [![core CI](https://github.com/JinyangWang27/docwallet/actions/workflows/core.yml/badge.svg)](https://github.com/JinyangWang27/docwallet/actions/workflows/core.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 ![Platform: iOS 17+](https://img.shields.io/badge/platform-iOS%2017%2B-lightgrey.svg)
@@ -15,31 +16,34 @@ phone, encrypted. There's no account, no backend, no analytics and no network us
 [Privacy policy](https://jinyangwang27.github.io/docwallet/privacy.html) ·
 [Support](https://jinyangwang27.github.io/docwallet/support.html)
 
-<!-- Screenshots: add 3–4 iPhone screenshots here, side by side, e.g.
 <p align="center">
-  <img src="docs/screenshots/wallet.png" width="200" alt="Wallet">
-  <img src="docs/screenshots/passport.png" width="200" alt="Passport">
-  <img src="docs/screenshots/scan.png" width="200" alt="Scan">
-  <img src="docs/screenshots/trip-check.png" width="200" alt="Trip Check">
+  <img src="docs/screenshots/wallet.png" width="200" alt="The wallet, with a passport that expires in 24 days at the top">
+  <img src="docs/screenshots/scan.png" width="200" alt="Reviewing a scanned passport page before reading it">
+  <img src="docs/screenshots/suggestions.png" width="200" alt="Details filled in from the scan, each marked for checking">
+  <img src="docs/screenshots/passport.png" width="200" alt="A passport's validity, reminder and protected details">
 </p>
--->
+<p align="center"><sub>Screenshots use made-up sample data.</sub></p>
 
-## Status
+## Get it
 
-DocWallet is in **beta on TestFlight** and isn't on the App Store yet. Read the
-[security design](apps/ios/docs/SECURITY.md) before you trust it with real documents, especially the part about
-key loss and backups.
+DocWallet is on the [App Store](https://apps.apple.com/app/id6826170141) for iPhone (iOS 17 or later), listed as
+**DocSafeWallet**. It's free, with no ads, in-app purchases or sign-up.
+
+Before you trust it with real documents, read the [security design](apps/ios/docs/SECURITY.md), especially
+the part about key loss: the encryption key never leaves your phone, so the app's own encrypted backup is the
+only way to move your wallet to a new one.
 
 ## Features
 
-- **Documents for the whole family.** Add people, then their documents. 10 built-in document types plus custom
-  fields.
+- **Documents for the whole family.** Add people, then their documents. 12 built-in document types (passport, ID
+  card, residence permit, visa, driving licence, bank and insurance cards, birth and marriage certificates,
+  degree, police clearance, professional licence), plus Other and custom fields.
 - **Scan or import.** Scan with the camera, or import photos and multi-page PDFs. Keep front, back and extra pages
   together.
 - **On-device text recognition.** DocWallet reads passport MRZ codes (with check digits), IBANs, card numbers and
   expiry dates and suggests them for you to confirm. Nothing leaves the phone.
-- **Expiry reminders.** See what's valid, expiring soon or expired, and get a local reminder before it happens
-  (30 days by default).
+- **Expiry reminders.** See what's valid, expiring soon or expired, and get a local reminder well before it
+  happens: 6 months ahead for passports, 3 months for IDs, permits and visas, adjustable per document.
 - **Trip Check.** Pick a travel date and see which documents will have expired, and which passports will have
   less than six months left.
 - **Search and filters** by category, person and status.
@@ -57,7 +61,7 @@ These are design rules, and you can check each one in the code and in [SECURITY.
 - **Locked by default.** Face ID unlocks the app when it opens, and it locks again after you've been away
   (5 minutes by default, configurable).
 - **Nothing left lying around.** A privacy cover hides the app in the app switcher, copied values expire from
-  the clipboard after 60 seconds and never reach your other devices, photos are stripped of location data, and
+  the clipboard after 60 seconds (adjustable) and never reach your other devices, photos are stripped of location data, and
   third-party keyboards are blocked.
 - **No card security codes.** CVV/CVC is never stored.
 
