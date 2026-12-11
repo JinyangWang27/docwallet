@@ -11,7 +11,6 @@ import Observation
 @MainActor
 @Observable
 final class PrivacySession {
-    nonisolated static let revealDuration: Duration = .seconds(30)
     /// How long the app may stay in the background before it asks to be unlocked again. Read on every trip
     /// to the background, so a new choice in Settings applies at once.
     @ObservationIgnored let relockAfter: () -> TimeInterval
@@ -38,22 +37,8 @@ final class PrivacySession {
     private(set) var lockGeneration = 0
     /// True while a system authentication prompt is up, so the privacy cover doesn't flash over it.
     var isAuthenticating = false
-    /// One auto-hide timer per field; every reveal gets a fresh, full duration.
-    @ObservationIgnored private var timers: [UUID: Task<Void, Never>] = [:]
-
-    func reveal(_ value: String, for id: UUID, for duration: Duration = revealDuration) {
-        revealed[id] = value
-        timers[id]?.cancel()
-        timers[id] = Task { [weak self] in
-            try? await Task.sleep(for: duration)
-            guard !Task.isCancelled else { return }
-            self?.hide(id)
-        }
-    }
-
     func hide(_ id: UUID) {
         revealed[id] = nil
-        timers.removeValue(forKey: id)?.cancel()
     }
 
     func didUnlock() {
@@ -102,17 +87,14 @@ final class PrivacySession {
         lock()
     }
 
-    /// Shows a value until it is hidden or the app locks, without the auto-hide timer of `reveal`.
+    /// Shows a value until it is hidden or the app locks.
     func show(_ value: String, for id: UUID) {
-        timers.removeValue(forKey: id)?.cancel()
         revealed[id] = value
     }
 
     /// Drops revealed plaintext (views re-decrypt while unlocked). Does not change `isUnlocked`.
     func lock() {
         revealed.removeAll()
-        timers.values.forEach { $0.cancel() }
-        timers.removeAll()
         lockGeneration += 1
     }
 }

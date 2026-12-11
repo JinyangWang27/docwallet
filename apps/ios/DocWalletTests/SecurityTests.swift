@@ -113,7 +113,7 @@ final class PrivacySessionTests: XCTestCase {
     func testBackgroundLockClearsRevealedValues() {
         let session = PrivacySession()
         let id = UUID()
-        session.reveal("secret", for: id)
+        session.show("secret", for: id)
         XCTAssertEqual(session.revealed[id], "secret")
         let generation = session.lockGeneration
         session.lock()
@@ -270,23 +270,5 @@ final class PrivacySessionTests: XCTestCase {
         // An empty wallet has nothing to protect.
         session.unlockEmptyWallet()
         XCTAssertTrue(session.isUnlocked)
-    }
-
-    func testRevealAgainGetsAFullDuration() async throws {
-        let session = PrivacySession()
-        let id = UUID()
-        session.reveal("secret", for: id, for: .milliseconds(100))
-        session.hide(id)
-        session.reveal("secret", for: id, for: .seconds(30))
-        try await Task.sleep(for: .milliseconds(300))
-        XCTAssertEqual(session.revealed[id], "secret", "the first reveal's timer must not hide the second")
-    }
-
-    func testRevealAutoHides() async throws {
-        let session = PrivacySession()
-        let id = UUID()
-        session.reveal("secret", for: id, for: .milliseconds(50))
-        try await Task.sleep(for: .milliseconds(300))
-        XCTAssertNil(session.revealed[id])
     }
 }
