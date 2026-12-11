@@ -10,6 +10,8 @@ struct TripCheckView: View {
     @Query(sort: \Holder.createdAt) private var holders: [Holder]
     @State private var tripDate = Date.now
     @State private var holderFilter: UUID?
+    /// The core's `IsoDate` has four-digit years; a later day would fail to cross the FFI and crash.
+    private static let latestTripDate = ISODay.date(from: "9999-12-31") ?? .distantFuture
 
     private struct Entry: Identifiable {
         let document: WalletDocument
@@ -34,7 +36,7 @@ struct TripCheckView: View {
         NavigationStack {
             List {
                 Section {
-                    DatePicker("Trip date", selection: $tripDate, in: Date.now..., displayedComponents: .date)
+                    DatePicker("Trip date", selection: $tripDate, in: Date.now...Self.latestTripDate, displayedComponents: .date)
                     if holders.count > 1 {
                         Picker("Person", selection: $holderFilter) {
                             Text("Everyone").tag(UUID?.none)
